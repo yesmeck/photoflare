@@ -19,6 +19,7 @@ const PATHS = {
   person: "M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21c0-4.5 3.5-6.5 8-6.5s8 2 8 6.5",
   device: "M7 2.5h10v19H7zM11 18.5h2",
   calendar: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5",
+  clock: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 7v5.5l3.5 2",
   open: "M10 5H5v14h14v-5M14 4h6v6M20 4l-9 9",
 } as const;
 

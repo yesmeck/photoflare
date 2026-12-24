@@ -46,6 +46,10 @@ export function dateTime(value: unknown): string {
     : bad("takenAt must be a real date, YYYY-MM-DDTHH:MM:SS");
 }
 
+export function date(value: unknown): string {
+  return typeof value === "string" && dateTime(`${value}T00:00:00`) ? value : bad("Expected a date, YYYY-MM-DD");
+}
+
 export function tag(value: unknown): string {
   return text(value, "tag", 50).toLowerCase().replace(/\s+/g, " ");
 }
@@ -71,6 +75,7 @@ export function newPhoto(body: unknown): NewPhoto {
     camera: optionalText(b.camera, "camera"),
     lens: optionalText(b.lens, "lens"),
     exposure: optionalText(b.exposure, "exposure"),
+    dateKnown: typeof b.dateKnown === "boolean" ? b.dateKnown : null,
   };
 }
 

@@ -24,7 +24,7 @@ const MIN_GROUP = 210;
 const ratioOf = (photo: GridPhoto) => Math.min(Math.max(photo.width / photo.height || 1, 0.6), 2.6);
 
 /** Short days share a row; a longer day takes rows of its own, stretched to fill the width. */
-export function layOut(photos: readonly GridPhoto[], width: number, target: number): Row[] {
+export function layOut(photos: readonly GridPhoto[], width: number, target: number, dayLabel = formatDay): Row[] {
   const rows: Row[] = [];
   if (width <= 0) return rows;
   let band: Group[] = [];
@@ -39,7 +39,7 @@ export function layOut(photos: readonly GridPhoto[], width: number, target: numb
     const group = photos.slice(from, to);
     from = to;
 
-    const label = formatDay(group[0]!.takenAt);
+    const label = dayLabel(group[0]!.takenAt);
     const ids = group.map((p) => p.id);
     const natural = group.reduce((sum, p) => sum + ratioOf(p) * target, 0) + (group.length - 1) * GAP;
     if (natural <= width) {
@@ -76,9 +76,11 @@ export function Grid(props: {
   photos: GridPhoto[]; width: number; src: (id: string) => string; onOpen: (id: string) => void;
   selected?: ReadonlySet<string>; onSelect?: (ids: string[], on: boolean) => void;
   loadMore: () => void; onRefresh?: () => void; header?: JSX.Element; footer?: JSX.Element; empty?: JSX.Element; bottom: number;
+  /** What to call a day, instead of its date. */
+  dayLabel?: (takenAt: string) => string;
 }) {
   const target = () => (props.width < 600 ? 118 : 210);
-  const rows = computed(() => layOut(props.photos, props.width, target()));
+  const rows = computed(() => layOut(props.photos, props.width, target(), props.dayLabel));
   const selecting = () => (props.selected?.size ?? 0) > 0;
   /** Without a pointer to reveal them, checks would be invisible and still take taps; a long press starts selecting. */
   const checks = () => props.onSelect !== undefined && (selecting() || page().hover);

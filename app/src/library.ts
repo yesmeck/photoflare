@@ -1,28 +1,29 @@
 // One person's library: what is shown, what is selected and everything that can be done to it.
-import { batch, computed, effect, signal, untracked } from "nsh";
+import { batch, computed, effect, lifecycle, signal, untracked } from "nsh";
 
-import type { Album, BulkAction, Month, Photo, Summary, User } from "../../src/shared";
+import type { Album, BulkAction, Memory, Month, Photo, Summary, User } from "../../src/shared";
 import { ApiError, bulk, send } from "./api";
 import { createFeed, createResource } from "./feed";
-import { plural } from "./format";
+import { localDate, plural } from "./format";
 import { back, canGoBack, go, route, withQuery } from "./route";
 import { askChoice, askConfirm, askText, toast } from "./ui";
 
-export type View = { kind: "all" | "favorites" | "videos" | "trash" | "albums" | "account" | "backup" } | { kind: "album" | "tag"; value: string };
+export type View = { kind: "all" | "favorites" | "videos" | "trash" | "albums" | "account" | "backup" | "memories" } | { kind: "album" | "tag"; value: string };
 
 export function parseView(path: string): View {
   const [, first, second] = path.split("/");
-  if (first === "favorites" || first === "videos" || first === "trash" || first === "account" || first === "backup") return { kind: first };
+  if (first === "favorites" || first === "videos" || first === "trash" || first === "account" || first === "backup" || first === "memories") return { kind: first };
   if (first === "albums") return second ? { kind: "album", value: second } : { kind: "albums" };
   if (first === "tags" && second) return { kind: "tag", value: decodeURIComponent(second) };
   return { kind: "all" };
 }
 
-export function filterQuery(view: View, q: string): string {
+export function filterQuery(view: View, q: string, today: string): string {
   const params = new URLSearchParams();
   if (view.kind === "favorites") params.set("favorite", "1");
   if (view.kind === "videos") params.set("kind", "video");
   if (view.kind === "trash") params.set("trash", "1");
+  if (view.kind === "memories") params.set("onThisDay", today);
   if (view.kind === "album") params.set("album", view.value);
   if (view.kind === "tag") params.set("tag", view.value);
   if (q) params.set("q", q);
@@ -38,7 +39,16 @@ export function createLibrary(user: User) {
   const before = computed(() => route().searchParams.get("before"));
   const openId = computed(() => route().searchParams.get("photo"));
   const hasPhotos = computed(() => !["albums", "account", "backup"].includes(view().kind));
-  const query = computed(() => filterQuery(view(), q()));
+  const today = signal(localDate());
+  effect(() => {
+    // The app may stay open past midnight, or sleep through it.
+    lifecycle();
+    const follow = () => today.set(localDate());
+    untracked(follow);
+    const timer = setInterval(follow, 60_000);
+    return () => clearInterval(timer);
+  });
+  const query = computed(() => filterQuery(view(), q(), view().kind === "memories" ? today() : ""));
 
   // Counts change with every edit, the photo list only when it has to be re-read.
   const version = signal(0);
@@ -54,6 +64,7 @@ export function createLibrary(user: User) {
   const summary = createResource<Summary>(() => "/api/summary", either);
   const albums = createResource<Album[]>(() => "/api/albums", either);
   const months = createResource<Month[]>(() => (hasPhotos() ? `/api/months?${query()}` : null), either);
+  const memories = createResource<Memory[]>(() => `/api/memories?date=${today()}`, either);
   const albumId = computed(() => {
     const v = view();
     return v.kind === "album" ? v.value : null;
@@ -201,6 +212,8 @@ export function createLibrary(user: User) {
       try {
         await send("PATCH", `/api/photos/${id}`, patch);
         recount();
+        // With another date it may no longer belong here.
+        if (patch.takenAt && view().kind === "memories") refresh();
       } catch (err) {
         toast(err instanceof ApiError && err.status === 0 ? "Not saved: no connection" : `Not saved: ${(err as Error).message}`);
         refresh();
@@ -209,7 +222,7 @@ export function createLibrary(user: User) {
   };
 
   return {
-    user, view, q, before, openId, hasPhotos, feed, summary, albums, months, album, albumId, selected, refresh, recount, attempt,
+    user, view, q, before, openId, hasPhotos, feed, summary, albums, months, today, memories, album, albumId, selected, refresh, recount, attempt,
     trash, restore, favorite, removeFromAlbum, destroy, tag, newAlbum, addToAlbum, renameAlbum, deleteAlbum, setShared,
     index, photo, show, close, save,
   };

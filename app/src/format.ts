@@ -12,6 +12,18 @@ export const formatDay = (takenAt: string) => {
 };
 export const formatMonth = (yearMonth: string) => month.format(asUtc(`${yearMonth}-01T00:00:00`));
 
+const dayOnly = new Intl.DateTimeFormat(undefined, { timeZone: "UTC", day: "numeric", month: "long" });
+/** "2026-12-25" → "25 December". */
+export const formatDayOfYear = (date: string) => dayOnly.format(asUtc(`${date}T00:00:00`));
+
+/** The date on this device's calendar, which is the one the camera's wall-clock times are compared with. */
+export function localDate(now = new Date()): string {
+  const p = (n: number, width = 2) => String(n).padStart(width, "0");
+  return `${p(now.getFullYear(), 4)}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+export const yearsAgo = (today: string, takenAt: string) => plural(Number(today.slice(0, 4)) - Number(takenAt.slice(0, 4)), "year") + " ago";
+
 export function nextMonth(yearMonth: string): string {
   const [y = 0, m = 0] = yearMonth.split("-").map(Number);
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;

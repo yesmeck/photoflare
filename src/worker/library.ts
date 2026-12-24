@@ -10,6 +10,7 @@ import {
   VARIANTS,
   type Album,
   type BulkAction,
+  type Memory,
   type Month,
   type NewPhoto,
   type Page,
@@ -43,6 +44,7 @@ export interface PhotoRow {
   description: string;
   favorite: number;
   deleted_at: number | null;
+  date_known: number | null;
   tags?: string;
 }
 
@@ -53,6 +55,8 @@ export interface Filter {
   favorite?: boolean;
   kind?: string;
   trash?: boolean;
+  /** The person's own date, YYYY-MM-DD: only photos taken on that day in earlier years. */
+  onThisDay?: string;
 }
 
 export function objectKey(photo: Pick<PhotoRow, "id" | "mime">, variant: Variant): string {
@@ -86,8 +90,20 @@ function toPhoto(row: PhotoRow): Photo {
 
 const SELECT = `SELECT p.*, (SELECT json_group_array(tag) FROM photo_tags t WHERE t.photo_id = p.id) AS tags FROM photos p`;
 
+/**
+ * The same day in the years before, as the start of a `taken_at`. 29 February has its turn on the 28th in years
+ * without one, or its photos would come back only every fourth year.
+ */
+export function earlierDays(date: string): string[] {
+  const year = Number(date.slice(0, 4));
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const days = date.endsWith("-02-28") && !leap ? ["-02-28", "-02-29"] : [date.slice(4)];
+  return Array.from({ length: 200 }, (_, i) => String(year - 1 - i).padStart(4, "0")).flatMap((y) => days.map((day) => y + day));
+}
+
 function where(userId: string, filter: Filter): { sql: string; args: unknown[] } {
-  const parts = ["p.user_id = ?", "p.status = 'ready'", `p.deleted_at IS ${filter.trash ? "NOT NULL" : "NULL"}`];
+  // The plus keeps SQLite from walking the whole library when the few photos of a day are looked up directly.
+  const parts = [filter.onThisDay ? "+p.user_id = ?" : "p.user_id = ?", "p.status = 'ready'", `p.deleted_at IS ${filter.trash ? "NOT NULL" : "NULL"}`];
   const args: unknown[] = [userId];
   if (filter.favorite) parts.push("p.favorite = 1");
   if (filter.kind) {
@@ -101,6 +117,13 @@ function where(userId: string, filter: Filter): { sql: string; args: unknown[] }
   if (filter.album) {
     parts.push("EXISTS (SELECT 1 FROM album_photos a WHERE a.photo_id = p.id AND a.album_id = ?)");
     args.push(filter.album);
+  }
+  if (filter.onThisDay) {
+    // One short index range per year. A file's own time says nothing about when the photo was taken, so it doesn't count.
+    parts.push(`p.date_known IS NOT 0 AND p.id IN (
+      SELECT x.id FROM json_each(?) d CROSS JOIN photos x
+      WHERE x.user_id = ? AND x.status = 'ready' AND x.taken_at >= d.value AND x.taken_at < d.value || 'U')`);
+    args.push(JSON.stringify(earlierDays(filter.onThisDay)), userId);
   }
   // instr rather than LIKE: D1 caps LIKE patterns at 50 bytes. Every word must match somewhere.
   for (const word of (filter.q ?? "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)) {
@@ -152,6 +175,19 @@ export async function listMonths(env: Env, userId: string, filter: Filter): Prom
   return results;
 }
 
+/** The earlier years that have photos from this date, latest first, each with its best cover. */
+export async function listMemories(env: Env, userId: string, date: string): Promise<Memory[]> {
+  const { sql, args } = where(userId, { onThisDay: date });
+  // With a single max(), SQLite takes the other columns from the row that has it.
+  const { results } = await env.DB.prepare(
+    `SELECT substr(p.taken_at, 1, 4) AS year, count(*) AS count, p.id AS coverId, max(p.favorite || p.taken_at) AS best
+     FROM photos p WHERE ${sql} GROUP BY year ORDER BY year DESC`,
+  )
+    .bind(...args)
+    .all<Memory>();
+  return results.map(({ year, count, coverId }) => ({ year, count, coverId }));
+}
+
 export async function summary(env: Env, userId: string): Promise<Summary> {
   const [totals, tags] = await env.DB.batch([
     env.DB.prepare(
@@ -192,8 +228,8 @@ export async function reservePhoto(
   photo: NewPhoto,
 ): Promise<{ id: string; duplicate: boolean; trashed: boolean }> {
   await env.DB.prepare(
-    `INSERT INTO photos (id, user_id, hash, kind, filename, mime, size, width, height, duration, taken_at, created_at, lat, lon, camera, lens, exposure)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, hash) DO NOTHING`,
+    `INSERT INTO photos (id, user_id, hash, kind, filename, mime, size, width, height, duration, taken_at, created_at, lat, lon, camera, lens, exposure, date_known)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, hash) DO NOTHING`,
   )
     .bind(
       crypto.randomUUID(),
@@ -213,6 +249,7 @@ export async function reservePhoto(
       photo.camera,
       photo.lens,
       photo.exposure,
+      photo.dateKnown == null ? null : Number(photo.dateKnown),
     )
     .run();
   const row = await env.DB.prepare("SELECT id, status, deleted_at FROM photos WHERE user_id = ? AND hash = ?")
@@ -262,10 +299,12 @@ export async function updatePhoto(
 ): Promise<Photo | null> {
   const statements = [
     env.DB.prepare(
-      `UPDATE photos SET description = coalesce(?, description), taken_at = coalesce(?, taken_at), favorite = coalesce(?, favorite) WHERE id = ? AND user_id = ?`,
+      `UPDATE photos SET description = coalesce(?, description), taken_at = coalesce(?, taken_at),
+         date_known = CASE WHEN ? THEN 1 ELSE date_known END, favorite = coalesce(?, favorite) WHERE id = ? AND user_id = ?`,
     ).bind(
       patch.description ?? null,
       patch.takenAt ?? null,
+      Number(patch.takenAt !== undefined),
       patch.favorite === undefined ? null : Number(patch.favorite),
       id,
       userId,

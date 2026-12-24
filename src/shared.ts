@@ -38,6 +38,8 @@ export interface NewPhoto {
   camera: string | null;
   lens: string | null;
   exposure: string | null;
+  /** False when `takenAt` is only the file's own time, because nothing recorded when it was taken. Older apps don't say. */
+  dateKnown?: boolean | null;
 }
 
 /** What a share link reveals: no filename, location or camera. */
@@ -66,6 +68,13 @@ export interface Page<T> {
 export interface Month {
   month: string;
   count: number;
+}
+
+/** An earlier year with photos from today's date. */
+export interface Memory {
+  year: string;
+  count: number;
+  coverId: string;
 }
 
 export interface Summary {

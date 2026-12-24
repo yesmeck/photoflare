@@ -156,6 +156,7 @@ const filterOf = (query: (name: string) => string | undefined): library.Filter =
   kind: query("kind"),
   favorite: query("favorite") === "1",
   trash: query("trash") === "1",
+  onThisDay: query("onThisDay") === undefined ? undefined : validate.date(query("onThisDay")),
 });
 
 app.get("/api/photos", async (c) => {
@@ -170,6 +171,9 @@ app.get("/api/photos", async (c) => {
 });
 
 app.get("/api/months", async (c) => c.json(await library.listMonths(c.env, c.var.user.id, filterOf((name) => c.req.query(name)))));
+
+/** `date` is the date where the person is, which the server can't know. */
+app.get("/api/memories", async (c) => c.json(await library.listMemories(c.env, c.var.user.id, validate.date(c.req.query("date")))));
 
 app.post("/api/photos", async (c) => c.json(await library.reservePhoto(c.env, c.var.user.id, validate.newPhoto(await c.req.json()))));
 
