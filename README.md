@@ -173,7 +173,7 @@ and then **Stop sharing** to end it.
 
 **Adding to an album together.** Open the album, press **People** and invite someone. The link works once, for 7 days, and
 they need an account in your library. They can add their own photos and take those out again. Each photo stays in the library
-of the person who added it. The others see only smaller copies, without the location, file name or tags.
+of the person who added it. The others see smaller copies with the date and description, but no location, file name or tags.
 [Who can do what](docs/how-it-works.md#albums-several-people-add-to)
 
 **Similar photos.** This page groups copies that were resized, compressed or lightly edited. "Select smaller" picks all but
