@@ -8,12 +8,12 @@ import { localDate, plural } from "./format";
 import { back, canGoBack, go, route, withQuery } from "./route";
 import { askChoice, askConfirm, askText, toast } from "./ui";
 
-export type View = { kind: "all" | "favorites" | "videos" | "trash" | "albums" | "account" | "backup" | "memories" | "map" } | { kind: "album" | "tag" | "place"; value: string };
+export type View = { kind: "all" | "favorites" | "videos" | "trash" | "albums" | "account" | "backup" | "memories" | "map" } | { kind: "album" | "people" | "tag" | "place"; value: string };
 
 export function parseView(path: string): View {
-  const [, first, second] = path.split("/");
+  const [, first, second, third] = path.split("/");
   if (first === "favorites" || first === "videos" || first === "trash" || first === "account" || first === "backup" || first === "memories") return { kind: first };
-  if (first === "albums") return second ? { kind: "album", value: second } : { kind: "albums" };
+  if (first === "albums") return second ? { kind: third === "people" ? "people" : "album", value: second } : { kind: "albums" };
   if (first === "map") return second ? { kind: "place", value: decodeURIComponent(second) } : { kind: "map" };
   if (first === "tags" && second) return { kind: "tag", value: decodeURIComponent(second) };
   return { kind: "all" };
@@ -40,7 +40,7 @@ export function createLibrary(user: User) {
   const q = computed(() => route().searchParams.get("q") ?? "");
   const before = computed(() => route().searchParams.get("before"));
   const openId = computed(() => route().searchParams.get("photo"));
-  const hasPhotos = computed(() => !["albums", "account", "backup", "map"].includes(view().kind));
+  const hasPhotos = computed(() => !["albums", "people", "account", "backup", "map"].includes(view().kind));
   const today = signal(localDate());
   effect(() => {
     // The app may stay open past midnight, or sleep through it.
@@ -73,6 +73,8 @@ export function createLibrary(user: User) {
     return v.kind === "album" ? v.value : null;
   });
   const album = computed(() => albums()?.find((a) => a.id === albumId()));
+  /** Someone else's photo can only be looked at, and taken out of an album of one's own. */
+  const canRemove = (p: Photo) => album() !== undefined && (album()!.owner === null || p.addedBy === null);
 
   const selected = signal<ReadonlySet<string>>(new Set());
   effect(() => {
@@ -164,7 +166,7 @@ export function createLibrary(user: User) {
     attempt(async () => {
       const list = albums() ?? [];
       const choice = list.length
-        ? await askChoice({ title: "Add to album", choices: list.map((a) => ({ id: a.id, label: a.title, note: String(a.count) })), other: "New album" })
+        ? await askChoice({ title: "Add to album", choices: list.map((a) => ({ id: a.id, label: a.owner === null ? a.title : `${a.title} (${a.owner}’s)`, note: String(a.count) })), other: "New album" })
         : "other";
       if (choice === null) return;
       const target = choice === "other" ? await nameAlbum("Add to a new album", "Create and add") : list.find((a) => a.id === choice);
@@ -181,7 +183,7 @@ export function createLibrary(user: User) {
     attempt(async () => {
       const sure = await askConfirm({
         title: `Delete “${target.title}”?`,
-        body: `The photos stay in your library.${target.shareToken ? " Its share link will stop working." : ""}`,
+        body: `The photos stay in ${target.contributors ? "the library of whoever added them" : "your library"}.${target.shareToken ? " Its share link will stop working." : ""}`,
         confirm: "Delete album",
       });
       if (!sure) return;
@@ -194,6 +196,19 @@ export function createLibrary(user: User) {
     recount();
     return next;
   };
+
+  const leaveAlbum = (target: Album) =>
+    attempt(async () => {
+      const sure = await askConfirm({
+        title: `Leave “${target.title}”?`,
+        body: "The photos you added leave the album with you and stay in your library. To come back you’ll need a new link.",
+        confirm: "Leave album",
+      });
+      if (!sure) return;
+      await send("DELETE", `/api/albums/${target.id}/people/me`);
+      recount();
+      go("/albums", { replace: true });
+    });
 
   // ---- The open photo ----
 
@@ -226,7 +241,7 @@ export function createLibrary(user: User) {
 
   return {
     user, view, q, before, openId, hasPhotos, feed, summary, albums, months, today, memories, places, album, albumId, selected, refresh, recount, attempt,
-    trash, restore, favorite, removeFromAlbum, destroy, tag, newAlbum, addToAlbum, renameAlbum, deleteAlbum, setShared,
+    trash, restore, favorite, removeFromAlbum, destroy, tag, newAlbum, addToAlbum, renameAlbum, deleteAlbum, leaveAlbum, canRemove, setShared,
     index, photo, show, close, save,
   };
 }

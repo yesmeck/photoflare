@@ -9,12 +9,12 @@ import { isWeb, page } from "./route";
 import { createAction } from "./signin";
 import { askConfirm, askText, Button, ErrorText, Heading, Hint, showLink, TextButton } from "./ui";
 
-const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+export const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const joinUrl = (token: string) => `${pageOrigin()}/join/${token}`;
 /** The address people open. */
 export const pageOrigin = () => connection()?.server ?? page().origin;
 
-function Section(props: { title: string; actions?: JSX.Element; hint?: string; children?: JSX.Element }) {
+export function Section(props: { title: string; actions?: JSX.Element; hint?: string; children?: JSX.Element }) {
   return (
     <View class="gap-2 py-4">
       <View class="flex-row flex-wrap items-center gap-2">
@@ -27,7 +27,7 @@ function Section(props: { title: string; actions?: JSX.Element; hint?: string; c
   );
 }
 
-function Item(props: { title: string; note: string; children?: JSX.Element }) {
+export function Item(props: { title: string; note: string; children?: JSX.Element }) {
   return (
     <View class="min-h-14 flex-row flex-wrap items-center gap-x-4 gap-y-1 border-b border-border py-2">
       <View class="min-w-[160px] flex-1">
@@ -175,7 +175,7 @@ function People(props: { version: number; me: string; busy: boolean; act: Act })
   const block = (p: Person) =>
     props.act(async () => {
       const sure = await askConfirm({
-        title: `Block ${p.name}?`, body: "They’re signed out and their share links stop working. Their photos are kept, and you can unblock them at any time.", confirm: "Block",
+        title: `Block ${p.name}?`, body: "They’re signed out and their share links stop working. Photos they added to other people’s albums are hidden. Nothing is deleted, and you can unblock them at any time.", confirm: "Block",
       });
       if (sure) await send("PATCH", `/api/people/${p.id}`, { blocked: true });
     });

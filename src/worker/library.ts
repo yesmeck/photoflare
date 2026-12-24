@@ -1,7 +1,8 @@
 /**
  * Everything that reads or writes the library: D1 rows and the R2 objects they own.
  * Libraries are private, so every function here takes the owner's `userId` and must filter by it.
- * The exceptions are the share-link lookups, which are keyed by a secret token, and `purge`.
+ * The exceptions are the share-link lookups, which are keyed by a secret token, `purge`, and albums several people
+ * add to: those open up through `OPEN_ALBUMS`, and `toPhoto` blanks what others' photos would give away.
  */
 import {
   MAX_BULK,
@@ -50,7 +51,14 @@ export interface PhotoRow {
   deleted_at: number | null;
   date_known: number | null;
   tags?: string;
+  owner_name?: string;
 }
+
+const ACTIVE = "(SELECT id FROM users WHERE status = 'active')";
+
+/** Ids of the albums someone can look at and add to: their own and those they contribute to. Takes their id twice. */
+const OPEN_ALBUMS = `(SELECT id FROM albums WHERE user_id = ? UNION ALL
+  SELECT m.album_id FROM album_members m JOIN albums o ON o.id = m.album_id WHERE m.user_id = ? AND o.user_id IN ${ACTIVE})`;
 
 export interface Filter {
   q?: string;
@@ -71,7 +79,15 @@ export function objectKey(photo: Pick<PhotoRow, "id" | "mime">, variant: Variant
     : `${variant}s/${photo.id}`;
 }
 
-function toPhoto(row: PhotoRow): Photo {
+/** The photo as `userId` may see it. */
+function toPhoto(row: PhotoRow, userId: string): Photo {
+  if (row.user_id !== userId) {
+    return {
+      ...toShared({ ...row, takenAt: row.taken_at }),
+      filename: "", mime: "", size: 0, duration: null, lat: null, lon: null, camera: null, lens: null, exposure: null,
+      favorite: false, deletedAt: null, tags: [], addedBy: row.owner_name ?? "",
+    };
+  }
   return {
     id: row.id,
     kind: row.kind,
@@ -91,10 +107,12 @@ function toPhoto(row: PhotoRow): Photo {
     favorite: row.favorite === 1,
     deletedAt: row.deleted_at,
     tags: JSON.parse(row.tags ?? "[]") as string[],
+    addedBy: null,
   };
 }
 
-const SELECT = `SELECT p.*, (SELECT json_group_array(tag) FROM photo_tags t WHERE t.photo_id = p.id) AS tags FROM photos p`;
+const SELECT = `SELECT p.*, (SELECT json_group_array(tag) FROM photo_tags t WHERE t.photo_id = p.id) AS tags,
+  (SELECT name FROM users u WHERE u.id = p.user_id) AS owner_name FROM photos p`;
 
 /**
  * The same day in the years before, as the start of a `taken_at`. 29 February has its turn on the 28th in years
@@ -113,9 +131,23 @@ function inside([west, south, east, north]: Area): { sql: string; args: number[]
 }
 
 function where(userId: string, filter: Filter): { sql: string; args: unknown[] } {
-  // The plus keeps SQLite from walking the whole library when the few photos of a day are looked up directly.
-  const parts = [filter.onThisDay ? "+p.user_id = ?" : "p.user_id = ?", "p.status = 'ready'", `p.deleted_at IS ${filter.trash ? "NOT NULL" : "NULL"}`];
-  const args: unknown[] = [userId];
+  // What others' photos may be found by. Any other filter asks about something private, so it only covers one's own.
+  const { album, q: _q, kind: _kind, ...asked } = filter;
+  const parts = ["p.status = 'ready'", `p.deleted_at IS ${filter.trash ? "NOT NULL" : "NULL"}`];
+  const args: unknown[] = [];
+  if (filter.album) {
+    parts.push("p.id IN (SELECT photo_id FROM album_photos WHERE album_id = ?)");
+    args.push(filter.album);
+  }
+  if (album && !Object.values(asked).some(Boolean)) {
+    // The unary plus keeps SQLite from walking everyone's timeline instead of the album.
+    parts.push(`? IN ${OPEN_ALBUMS}`, `+p.user_id IN ${ACTIVE}`);
+    args.push(album, userId, userId);
+  } else {
+    // The plus keeps SQLite from walking the whole library when the few photos of a day are looked up directly.
+    parts.push(filter.onThisDay ? "+p.user_id = ?" : "p.user_id = ?");
+    args.push(userId);
+  }
   if (filter.favorite) parts.push("p.favorite = 1");
   if (filter.kind) {
     parts.push("p.kind = ?");
@@ -124,10 +156,6 @@ function where(userId: string, filter: Filter): { sql: string; args: unknown[] }
   if (filter.tag) {
     parts.push("EXISTS (SELECT 1 FROM photo_tags t WHERE t.photo_id = p.id AND t.tag = ?)");
     args.push(filter.tag);
-  }
-  if (filter.album) {
-    parts.push("EXISTS (SELECT 1 FROM album_photos a WHERE a.photo_id = p.id AND a.album_id = ?)");
-    args.push(filter.album);
   }
   if (filter.onThisDay) {
     // One short index range per year. A file's own time says nothing about when the photo was taken, so it doesn't count.
@@ -142,11 +170,13 @@ function where(userId: string, filter: Filter): { sql: string; args: unknown[] }
     args.push(...here.args);
   }
   // instr rather than LIKE: D1 caps LIKE patterns at 50 bytes. Every word must match somewhere.
+  // In someone else's photo only what is shown of it can match, or searching would reveal the rest.
   for (const word of (filter.q ?? "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)) {
-    parts.push(`(instr(lower(p.filename || ' ' || p.description || ' ' || coalesce(p.camera, '') || ' ' || p.taken_at), ?) > 0
+    parts.push(`(instr(lower(p.description || ' ' || p.taken_at), ?) > 0 OR (p.user_id = ? AND (
+      instr(lower(p.filename || ' ' || p.description || ' ' || coalesce(p.camera, '') || ' ' || p.taken_at), ?) > 0
       OR EXISTS (SELECT 1 FROM photo_tags t WHERE t.photo_id = p.id AND instr(t.tag, ?) > 0)
-      OR EXISTS (SELECT 1 FROM photo_contents c WHERE c.photo_id = p.id AND instr(c.words, ?) > 0))`);
-    args.push(word, word, ` ${contentWord(word)} `); // Whole words, or "car" would find every card.
+      OR EXISTS (SELECT 1 FROM photo_contents c WHERE c.photo_id = p.id AND instr(c.words, ?) > 0))))`);
+    args.push(word, userId, word, word, ` ${contentWord(word)} `); // Whole words, or "car" would find every card.
   }
   return { sql: parts.join(" AND "), args };
 }
@@ -177,7 +207,7 @@ export async function listPhotos(
   const rows = results.slice(0, limit);
   const last = rows.at(-1);
   return {
-    photos: rows.map(toPhoto),
+    photos: rows.map((row) => toPhoto(row, userId)),
     nextCursor: results.length > limit && last ? `${last.taken_at}_${last.id}` : null,
   };
 }
@@ -290,7 +320,30 @@ export async function getRow(env: Env, userId: string, id: string): Promise<Phot
 
 export async function getPhoto(env: Env, userId: string, id: string): Promise<Photo | null> {
   const row = await getRow(env, userId, id);
-  return row?.status === "ready" ? toPhoto(row) : null;
+  return row?.status === "ready" ? toPhoto(row, userId) : null;
+}
+
+/** Someone else's photo, while it is in an album this person can open. */
+async function getOthersRow(env: Env, userId: string, id: string): Promise<PhotoRow | null> {
+  return env.DB.prepare(
+    `${SELECT} WHERE p.id = ? AND p.user_id <> ? AND p.status = 'ready' AND p.deleted_at IS NULL AND p.user_id IN ${ACTIVE}
+     AND EXISTS (SELECT 1 FROM album_photos ap WHERE ap.photo_id = p.id AND ap.album_id IN ${OPEN_ALBUMS})`,
+  )
+    .bind(id, userId, userId, userId)
+    .first<PhotoRow>();
+}
+
+/** A photo to look at: one's own, or what an album shows of someone else's. */
+export async function viewPhoto(env: Env, userId: string, id: string): Promise<Photo | null> {
+  const own = await getPhoto(env, userId, id);
+  if (own) return own;
+  const row = await getOthersRow(env, userId, id);
+  return row && toPhoto(row, userId);
+}
+
+/** The row behind a file to show. Originals carry EXIF, including GPS, so they are only for the photo's owner. */
+export async function getMediaRow(env: Env, userId: string, id: string, variant: Variant): Promise<PhotoRow | null> {
+  return (await getRow(env, userId, id)) ?? (variant === "original" ? null : getOthersRow(env, userId, id));
 }
 
 /**
@@ -408,7 +461,8 @@ async function destroy(env: Env, rows: Pick<PhotoRow, "id" | "mime">[]): Promise
     .run();
 }
 
-export async function bulk(env: Env, userId: string, ids: string[], op: BulkAction): Promise<void> {
+/** False when it is about an album this person can't add to. Photos that aren't theirs to change are left alone. */
+export async function bulk(env: Env, userId: string, ids: string[], op: BulkAction): Promise<boolean> {
   // One JSON parameter, because D1 allows at most 100 bound parameters.
   const list = JSON.stringify(ids);
   const run = (sql: string, ...args: unknown[]) => env.DB.prepare(sql).bind(...args).run();
@@ -418,35 +472,43 @@ export async function bulk(env: Env, userId: string, ids: string[], op: BulkActi
     case "favorite":
     case "unfavorite":
       await run(`UPDATE photos SET favorite = ? WHERE ${MINE}`, op.action === "favorite" ? 1 : 0, userId, list);
-      return;
+      return true;
     case "trash":
       await run(`UPDATE photos SET deleted_at = ? WHERE deleted_at IS NULL AND ${MINE}`, Date.now(), userId, list);
-      return;
+      return true;
     case "restore":
       await run(`UPDATE photos SET deleted_at = NULL WHERE ${MINE}`, userId, list);
-      return;
+      return true;
     case "tag":
       await run(`INSERT OR IGNORE INTO photo_tags (photo_id, tag) SELECT id, ? FROM photos WHERE ${MINE}`, op.tag, userId, list);
-      return;
+      return true;
     case "album-add":
       await run(
         `INSERT OR IGNORE INTO album_photos (album_id, photo_id)
-         SELECT a.id, p.id FROM albums a JOIN photos p ON p.user_id = a.user_id
-         WHERE a.id = ? AND a.user_id = ? AND p.id IN (SELECT value FROM json_each(?))`,
+         SELECT a.id, p.id FROM albums a JOIN photos p ON p.user_id = ?
+         WHERE a.id = ? AND a.id IN ${OPEN_ALBUMS} AND p.id IN (SELECT value FROM json_each(?))`,
+        userId,
         op.albumId,
+        userId,
         userId,
         list,
       );
-      return;
+      return isOpen(env, userId, op.albumId);
     case "album-remove":
+      // The album's owner can take out anything, a contributor only their own photos.
       await run(
-        `DELETE FROM album_photos WHERE album_id IN (SELECT id FROM albums WHERE id = ? AND user_id = ?)
-         AND photo_id IN (SELECT value FROM json_each(?))`,
+        `DELETE FROM album_photos WHERE album_id = ? AND album_id IN ${OPEN_ALBUMS}
+         AND photo_id IN (SELECT value FROM json_each(?))
+         AND (EXISTS (SELECT 1 FROM albums a WHERE a.id = album_id AND a.user_id = ?)
+           OR EXISTS (SELECT 1 FROM photos p WHERE p.id = photo_id AND p.user_id = ?))`,
         op.albumId,
         userId,
+        userId,
         list,
+        userId,
+        userId,
       );
-      return;
+      return isOpen(env, userId, op.albumId);
     case "delete": {
       // Only what is already in the trash can be destroyed.
       const { results } = await env.DB.prepare(
@@ -455,8 +517,13 @@ export async function bulk(env: Env, userId: string, ids: string[], op: BulkActi
         .bind(userId, list)
         .all<PhotoRow>();
       await destroy(env, results);
+      return true;
     }
   }
+}
+
+async function isOpen(env: Env, userId: string, albumId: string): Promise<boolean> {
+  return (await env.DB.prepare(`SELECT 1 FROM albums WHERE id = ? AND id IN ${OPEN_ALBUMS}`).bind(albumId, userId, userId).first()) !== null;
 }
 
 /** Daily cleanup: old trash, abandoned uploads, deleted people, expired sign-in data. Works in batches, and whatever is left waits for the next run. */
@@ -477,6 +544,7 @@ export async function purge(env: Env, now = Date.now()): Promise<number> {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now),
     env.DB.prepare("DELETE FROM invites WHERE expires_at < ?").bind(now),
+    env.DB.prepare("DELETE FROM album_invites WHERE expires_at < ?").bind(now),
     env.DB.prepare("DELETE FROM challenges WHERE expires_at < ?").bind(now),
     // A deleted person's row outlives their last file, so an interrupted purge still knows whose files to erase.
     env.DB.prepare(
@@ -490,33 +558,44 @@ export async function purge(env: Env, now = Date.now()): Promise<number> {
 }
 
 const ALBUM_PHOTOS = `FROM album_photos ap JOIN photos p ON p.id = ap.photo_id
-  WHERE ap.album_id = a.id AND p.deleted_at IS NULL AND p.status = 'ready'`;
+  WHERE ap.album_id = a.id AND p.deleted_at IS NULL AND p.status = 'ready' AND p.user_id IN ${ACTIVE}`;
 
-const ALBUMS = `SELECT a.id, a.title, a.share_token AS shareToken,
+type AlbumRow = Pick<Album, "id" | "title" | "shareToken" | "count" | "coverId" | "contributors"> & { userId: string; ownerName: string };
+
+const ALBUMS = `SELECT a.id, a.title, a.share_token AS shareToken, a.user_id AS userId,
+  (SELECT name FROM users u WHERE u.id = a.user_id) AS ownerName,
+  (SELECT count(*) FROM album_members m JOIN users u ON u.id = m.user_id WHERE m.album_id = a.id AND u.status <> 'deleted') AS contributors,
   (SELECT count(*) ${ALBUM_PHOTOS}) AS count,
-  (SELECT p.id ${ALBUM_PHOTOS} ORDER BY p.favorite DESC, p.taken_at DESC LIMIT 1) AS coverId
+  (SELECT p.id ${ALBUM_PHOTOS} ORDER BY (p.favorite = 1 AND p.user_id = a.user_id) DESC, p.taken_at DESC LIMIT 1) AS coverId
   FROM albums a`;
 
+function toAlbum({ userId: ownerId, ownerName, shareToken, ...row }: AlbumRow, userId: string): Album {
+  const mine = ownerId === userId;
+  return { ...row, shareToken: mine ? shareToken : null, viaLink: shareToken !== null, owner: mine ? null : ownerName };
+}
+
 export async function listAlbums(env: Env, userId: string): Promise<Album[]> {
-  return (await env.DB.prepare(`${ALBUMS} WHERE a.user_id = ? ORDER BY a.created_at DESC`).bind(userId).all<Album>()).results;
+  const { results } = await env.DB.prepare(`${ALBUMS} WHERE a.id IN ${OPEN_ALBUMS} ORDER BY a.created_at DESC`)
+    .bind(userId, userId)
+    .all<AlbumRow>();
+  return results.map((row) => toAlbum(row, userId));
 }
 
 export async function getAlbum(env: Env, userId: string, id: string): Promise<Album | null> {
-  return env.DB.prepare(`${ALBUMS} WHERE a.id = ? AND a.user_id = ?`).bind(id, userId).first<Album>();
+  const row = await env.DB.prepare(`${ALBUMS} WHERE a.id = ? AND a.id IN ${OPEN_ALBUMS}`).bind(id, userId, userId).first<AlbumRow>();
+  return row && toAlbum(row, userId);
 }
 
-const ACTIVE_OWNER = "a.user_id IN (SELECT id FROM users WHERE status = 'active')";
+const ACTIVE_OWNER = `a.user_id IN ${ACTIVE}`;
 
-export async function getSharedAlbum(env: Env, token: string): Promise<(Album & { userId: string }) | null> {
-  return env.DB.prepare(`${ALBUMS.replace("SELECT a.id,", "SELECT a.id, a.user_id AS userId,")} WHERE a.share_token = ? AND ${ACTIVE_OWNER}`)
-    .bind(token)
-    .first<Album & { userId: string }>();
+export async function getSharedAlbum(env: Env, token: string): Promise<Pick<AlbumRow, "id" | "userId" | "title" | "count"> | null> {
+  return env.DB.prepare(`${ALBUMS} WHERE a.share_token = ? AND ${ACTIVE_OWNER}`).bind(token).first<AlbumRow>();
 }
 
 export async function createAlbum(env: Env, userId: string, title: string): Promise<Album> {
   const id = crypto.randomUUID();
   await env.DB.prepare("INSERT INTO albums (id, user_id, title, created_at) VALUES (?, ?, ?, ?)").bind(id, userId, title, Date.now()).run();
-  return { id, title, shareToken: null, count: 0, coverId: null };
+  return { id, title, shareToken: null, viaLink: false, count: 0, coverId: null, owner: null, contributors: 0 };
 }
 
 export async function renameAlbum(env: Env, userId: string, id: string, title: string): Promise<void> {
@@ -538,7 +617,7 @@ export async function setSharing(env: Env, userId: string, id: string, on: boole
     .run();
 }
 
-export function toShared(photo: Photo): SharedPhoto {
+export function toShared(photo: SharedPhoto): SharedPhoto {
   const { id, kind, width, height, takenAt, description } = photo;
   return { id, kind, width, height, takenAt, description };
 }
@@ -547,7 +626,8 @@ export function toShared(photo: Photo): SharedPhoto {
 export async function getSharedRow(env: Env, token: string, photoId: string): Promise<PhotoRow | null> {
   return env.DB.prepare(
     `SELECT p.* FROM albums a JOIN album_photos ap ON ap.album_id = a.id JOIN photos p ON p.id = ap.photo_id
-     WHERE a.share_token = ? AND ${ACTIVE_OWNER} AND p.id = ? AND p.deleted_at IS NULL AND p.status = 'ready'`,
+     WHERE a.share_token = ? AND ${ACTIVE_OWNER} AND p.id = ? AND p.deleted_at IS NULL AND p.status = 'ready'
+       AND p.user_id IN ${ACTIVE}`,
   )
     .bind(token, photoId)
     .first<PhotoRow>();

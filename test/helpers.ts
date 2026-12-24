@@ -71,7 +71,7 @@ export class Client {
 export async function reset() {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
   await env.DB.batch(
-    ["album_photos", "photo_tags", "albums", "photos", "sessions", "passkeys", "invites", "challenges", "devices", "device_codes"]
+    ["album_invites", "album_members", "album_photos", "photo_tags", "albums", "photos", "sessions", "passkeys", "invites", "challenges", "devices", "device_codes"]
       .map((t) => env.DB.prepare(`DELETE FROM ${t}`))
       .concat(env.DB.prepare("DELETE FROM users WHERE id <> 'owner'"), env.DB.prepare("UPDATE users SET name = 'Owner'")),
   );

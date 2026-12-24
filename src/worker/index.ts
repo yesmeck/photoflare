@@ -1,8 +1,9 @@
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { PART_SIZE, VARIANTS, type Variant } from "../shared";
+import { PART_SIZE, VARIANTS, type Album, type Variant } from "../shared";
 import * as auth from "./auth";
 import * as contents from "./contents";
+import * as contributors from "./contributors";
 import * as devices from "./devices";
 import * as library from "./library";
 import { serveMedia } from "./media";
@@ -130,7 +131,7 @@ app.get("/api/share/:token/media/:id/:variant", async (c) => {
   return serveMedia(c.env, c.req.raw, row, variant, { maxAge: 3600 });
 });
 
-// ---- Everything below needs a session, and only ever touches that user's library ----
+// ---- Everything below needs a session, and only ever touches that user's library and the albums they can add to ----
 
 app.use(async (c, next) => {
   // Image views can't send headers, so apps put a key that only reads files into the address.
@@ -145,7 +146,9 @@ app.use(async (c, next) => {
 
 app.get("/media/:id/:variant", async (c) => {
   const variant = variantOf(c.req.param("variant"));
-  const row = (await library.getRow(c.env, c.var.user.id, c.req.param("id"))) ?? notFound();
+  const row = (await library.getMediaRow(c.env, c.var.user.id, c.req.param("id"), variant)) ?? notFound();
+  // Someone else's photo can leave the album, so browsers don't get to keep it for long, nor learn its file name.
+  if (row.user_id !== c.var.user.id) return serveMedia(c.env, c.req.raw, row, variant, { maxAge: 3600 });
   return serveMedia(c.env, c.req.raw, row, variant, { maxAge: YEAR, download: c.req.query("download") !== undefined });
 });
 
@@ -203,11 +206,13 @@ app.post("/api/photos/stored", async (c) => {
 
 app.post("/api/photos/bulk", async (c) => {
   const { ids, op } = validate.bulkRequest(await c.req.json());
-  await library.bulk(c.env, c.var.user.id, ids, op);
+  if (!(await library.bulk(c.env, c.var.user.id, ids, op))) {
+    throw new HTTPException(404, { message: "This album is gone, or you can no longer add to it" });
+  }
   return c.json({ ok: true });
 });
 
-app.get("/api/photos/:id", async (c) => c.json((await library.getPhoto(c.env, c.var.user.id, c.req.param("id"))) ?? notFound()));
+app.get("/api/photos/:id", async (c) => c.json((await library.viewPhoto(c.env, c.var.user.id, c.req.param("id"))) ?? notFound()));
 
 app.patch("/api/photos/:id", async (c) => {
   const b = validate.object(await c.req.json());
@@ -302,8 +307,15 @@ app.post("/api/albums", async (c) => {
   return c.json(await library.createAlbum(c.env, c.var.user.id, validate.text(b.title, "title", 100)), 201);
 });
 
+/** The album, for what only its owner may do. */
+async function ownAlbum(c: Context<auth.AppEnv>): Promise<Album> {
+  const album = (await library.getAlbum(c.env, c.var.user.id, c.req.param("id") ?? "")) ?? notFound();
+  if (album.owner !== null) throw new HTTPException(403, { message: "Only the album’s owner can do this" });
+  return album;
+}
+
 app.patch("/api/albums/:id", async (c) => {
-  const id = c.req.param("id");
+  const { id } = await ownAlbum(c);
   const b = validate.object(await c.req.json());
   if (b.title !== undefined) await library.renameAlbum(c.env, c.var.user.id, id, validate.text(b.title, "title", 100));
   if (typeof b.shared === "boolean") await library.setSharing(c.env, c.var.user.id, id, b.shared);
@@ -311,9 +323,39 @@ app.patch("/api/albums/:id", async (c) => {
 });
 
 app.delete("/api/albums/:id", async (c) => {
-  await library.deleteAlbum(c.env, c.var.user.id, c.req.param("id"));
+  await library.deleteAlbum(c.env, c.var.user.id, (await ownAlbum(c)).id);
   return c.json({ ok: true });
 });
+
+// ---- Albums several people can add to ----
+
+app.get("/api/albums/:id/people", async (c) => {
+  const album = (await library.getAlbum(c.env, c.var.user.id, c.req.param("id"))) ?? notFound();
+  return c.json(await contributors.list(c.env, album.id, album.owner === null));
+});
+
+app.post("/api/albums/:id/invites", async (c) => {
+  const album = await ownAlbum(c);
+  const b = validate.object(await c.req.json());
+  return c.json({ token: await contributors.invite(c.env, album.id, validate.text(b.name, "name", 60)) }, 201);
+});
+
+app.delete("/api/albums/:id/invites/:invite", async (c) => {
+  await contributors.cancelInvite(c.env, (await ownAlbum(c)).id, c.req.param("invite"));
+  return c.json({ ok: true });
+});
+
+/** The owner removes someone, or a contributor leaves as `me`. */
+app.delete("/api/albums/:id/people/:person", async (c) => {
+  const me = c.req.param("person") === "me";
+  const id = me ? c.req.param("id") : (await ownAlbum(c)).id;
+  if (!(await contributors.remove(c.env, id, me ? c.var.user.id : c.req.param("person")))) notFound();
+  return c.json({ ok: true });
+});
+
+app.get("/api/album-invites/:token", async (c) => c.json(await contributors.findInvite(c.env, c.var.user.id, c.req.param("token"))));
+
+app.post("/api/album-invites/:token", async (c) => c.json(await contributors.accept(c.env, c.var.user.id, c.req.param("token"))));
 
 // ---- Your account ----
 

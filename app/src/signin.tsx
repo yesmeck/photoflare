@@ -29,7 +29,7 @@ export function createAction() {
   return { busy, error, run };
 }
 
-function Welcome(props: { title: string; children: JSX.Element }) {
+export function Welcome(props: { title: string; children: JSX.Element }) {
   return (
     <Scroll class="flex-1 bg-background" keyboardShouldPersistTaps="handled">
       <View class="w-full max-w-[400px] gap-4 self-center px-6 pb-10 pt-32">

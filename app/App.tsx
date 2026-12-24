@@ -3,6 +3,7 @@ import { Window } from "nsh/desktop";
 
 import type { User } from "../src/shared";
 import { ApiError, connection, loadConnection, request, send, setConnection, setSignedOutHandler } from "./src/api";
+import { Invited } from "./src/contributors";
 import { forgetDevice } from "./src/device";
 import { Main } from "./src/main";
 import { isWeb, restart, route } from "./src/route";
@@ -17,6 +18,8 @@ if (!isWeb) UrlScheme.on("open", ({ url }) => link.set(url));
 function Gate(props: { joining?: string }) {
   const user = signal<User | null | undefined>(undefined);
   const error = signal("");
+  /** The token of a link that lets someone with an account add to an album. */
+  const invitation = () => route().pathname.match(/^\/invited\/([^/]+)$/)?.[1];
   const load = async () => {
     error.set("");
     try {
@@ -57,7 +60,7 @@ function Gate(props: { joining?: string }) {
         {/* Made anew for another person, so nothing of one library survives into the next. */}
         <Each of={user() ? [user()!] : []} key={(u) => u.id}>
           {(u) => (
-            <If when={route().pathname !== "/connect"} else={<Approve userName={u().name} />}>
+            <If when={route().pathname !== "/connect" && !invitation()} else={invitation() ? <Invited token={invitation()!} /> : <Approve userName={u().name} />}>
               <Main user={u()} onUserChange={() => void load()} onSignOut={() => void signOut()} />
             </If>
           )}
