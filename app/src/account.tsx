@@ -88,6 +88,13 @@ export function Account(props: { user: User; bottom: number; onUserChange: () =>
           <Passkeys version={version()} busy={busy()} act={act} />
           <Addresses />
           <Devices version={version()} act={act} />
+          <If when={props.user.isAdmin}>
+            <Section
+              title="Import"
+              hint="Bring photos and videos from another storage place into your library."
+              actions={<Button testID="import" label="Import photos" onPress={() => go("/import")} />}
+            />
+          </If>
           <If when={props.user.isAdmin}><People version={version()} me={props.user.id} busy={busy()} act={act} /></If>
         </If>
       </View>

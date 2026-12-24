@@ -11,6 +11,7 @@ import { AlbumPeoplePage } from "./contributors";
 import { device, followDevice, pending, startDevice } from "./device";
 import { formatBytes, formatDay, formatDayOfYear, formatMonth, nextMonth, plural, yearsAgo } from "./format";
 import { Grid, LoadFailed, Timeline } from "./grid";
+import { Import } from "./import";
 import { createLibrary, type Library, type View as Page } from "./library";
 import { PhotoMap } from "./map";
 import { back, canGoBack, go, isWeb, onBackButton, route, withQuery } from "./route";
@@ -30,7 +31,7 @@ const EMPTY_TEXT: Record<string, [string, string]> = {
   tag: ["Nothing has this tag", "Tags are added from a photo’s details."],
 };
 const TITLES: Record<string, string> = {
-  all: "Library", favorites: "Favorites", videos: "Videos", trash: "Trash", albums: "Albums", account: "Account", backup: "Back up", memories: "On this day", map: "Map", similar: "Similar photos", place: "Taken here",
+  all: "Library", favorites: "Favorites", videos: "Videos", trash: "Trash", albums: "Albums", account: "Account", backup: "Back up", memories: "On this day", map: "Map", similar: "Similar photos", import: "Import", place: "Taken here",
 };
 
 const prevMonth = (before: string) => {
@@ -87,6 +88,10 @@ export function Main(props: { user: User; onUserChange: () => void; onSignOut: (
           </If>
           <If when={lib.view().kind === "similar"}>
             <SimilarPhotos lib={lib} width={width()} bottom={bottom()} header={<PageHead lib={lib} title={title()} />} />
+          </If>
+          <If when={lib.view().kind === "import"}>
+            <PageHead lib={lib} title={title()} />
+            <Import admin={props.user.isAdmin} bottom={bottom()} onImported={lib.refresh} />
           </If>
           <If when={lib.view().kind === "backup"}>
             <PageHead lib={lib} title={title()} />
@@ -212,7 +217,7 @@ function Tabs(props: { lib: Library }) {
     { to: "/", kinds: ["all"], icon: "library", label: "Library" },
     { to: "/albums", kinds: ["albums", "album", "people", "favorites", "videos", "memories", "map", "place", "similar", "tag", "trash"], icon: "album", label: "Albums" },
     ...(isWeb ? [] : [{ to: "/backup", kinds: ["backup"] as Page["kind"][], icon: "device" as const, label: "Back up" }]),
-    { to: "/account", kinds: ["account"], icon: "person", label: "Account" },
+    { to: "/account", kinds: ["account", "import"], icon: "person", label: "Account" },
   ];
   return (
     <View role="tablist" class="flex-row border-t border-border bg-card" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
@@ -295,8 +300,8 @@ function PageHead(props: { lib: Library; title: string }) {
   return (
     <View class="pb-1.5 pt-3">
       <View class="flex-row flex-wrap items-center gap-x-3.5 gap-y-2">
-        <If when={lib.view().kind === "place" || (!isWide() && !["all", "albums", "account", "backup"].includes(lib.view().kind))}>
-          <IconButton icon="left" label="Back" onPress={() => back(lib.view().kind === "place" ? "/map" : "/albums")} class="-ml-3" />
+        <If when={["place", "import"].includes(lib.view().kind) || (!isWide() && !["all", "albums", "account", "backup"].includes(lib.view().kind))}>
+          <IconButton icon="left" label="Back" onPress={() => back(lib.view().kind === "place" ? "/map" : lib.view().kind === "import" ? "/account" : "/albums")} class="-ml-3" />
         </If>
         <Title>{props.title}</Title>
         <If when={lib.hasPhotos() && total() !== undefined}>

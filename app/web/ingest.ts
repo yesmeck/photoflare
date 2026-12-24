@@ -6,8 +6,8 @@ import { ApiError, request, send } from "./http";
 
 const THUMB_EDGE = 640;
 const PREVIEW_EDGE = 2560;
-/** Above this a full hash would need the whole file in memory, so a fingerprint is used. */
-const FULL_HASH_LIMIT = 200 * 1024 * 1024;
+/** Above this a full hash would need the whole file in memory, so only its ends are hashed. */
+export const FULL_HASH_LIMIT = 200 * 1024 * 1024;
 
 const BY_EXTENSION: Record<string, string> = {
   jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", avif: "image/avif",
@@ -16,7 +16,7 @@ const BY_EXTENSION: Record<string, string> = {
 
 export const ACCEPT = [...Object.keys(MIMES), ...Object.keys(BY_EXTENSION).map((e) => `.${e}`)].join(",");
 
-export function mimeOf(file: File): string | null {
+export function mimeOf(file: Pick<File, "name" | "type">): string | null {
   if (Object.hasOwn(MIMES, file.type)) return file.type;
   return BY_EXTENSION[file.name.split(".").pop()?.toLowerCase() ?? ""] ?? null;
 }
@@ -29,34 +29,52 @@ export async function ingest(file: File): Promise<Result> {
   if (file.size === 0) throw new Error("This file is empty");
 
   const hash = await hashFile(file);
-  const isVideo = MIMES[mime]!.kind === "video";
-  const media = isVideo ? await readVideo(file) : await readImage(file, mime);
-  const { id, duplicate, trashed } = await send<{ id: string; duplicate: boolean; trashed: boolean }>(
-    "POST",
-    "/api/photos",
-    { hash, mime, filename: file.name.slice(-255), size: file.size, ...media.meta } satisfies NewPhoto,
-  );
-  if (trashed) {
-    await send("POST", "/api/photos/bulk", { ids: [id], action: "restore" });
-    return { status: "restored", id };
-  }
-  if (duplicate) return { status: "duplicate", id };
-
-  await Promise.all([
-    retry(() => putBlob(`/api/uploads/${id}/thumb`, media.thumb)),
-    retry(() => putBlob(`/api/uploads/${id}/preview`, media.preview)),
+  const media = await readMedia(file, mime);
+  const result = await add({ hash, mime, filename: file.name.slice(-255), size: file.size, ...media.meta }, media, (id) =>
     file.size <= PART_SIZE
       ? retry(() => putBlob(`/api/uploads/${id}/original`, file, mime))
-      : uploadParts(id, file),
-  ]);
-  const photo = await retry(() => send<Photo>("POST", `/api/uploads/${id}/commit`));
-  // The photo is safe by now. If this fails, the Similar photos page catches up on it.
-  if (!isVideo) {
-    await look(media.thumb)
-      .then((bits) => send("POST", "/api/similar/fingerprints", { fingerprints: [{ id, bits } satisfies Fingerprint] }))
-      .catch(() => {});
+      : sendParts(id, file.size, (part, uploadId, offset) =>
+          putBlob(`/api/uploads/${id}/multipart/${part}?uploadId=${encodeURIComponent(uploadId)}`, file.slice(offset, offset + PART_SIZE), "application/octet-stream")));
+  if (result.status !== "trashed") return result;
+  await send("POST", "/api/photos/bulk", { ids: [result.id], action: "restore" });
+  return { status: "restored", id: result.id };
+}
+
+const sending = new Map<string, Promise<unknown>>();
+
+/** The one way into the library: reserve a row, send the previews and the original, commit. */
+export async function add(
+  photo: NewPhoto,
+  media: Media,
+  sendOriginal: (id: string) => Promise<unknown>,
+): Promise<{ status: "added"; photo: Photo } | { status: "duplicate"; id: string } | { status: "trashed"; id: string }> {
+  // Two copies of a file at the same time would share a row, and the slower one would find it closed.
+  while (sending.has(photo.hash)) await sending.get(photo.hash);
+  const run = async () => {
+    const { id, duplicate, trashed } = await send<{ id: string; duplicate: boolean; trashed: boolean }>("POST", "/api/photos", photo);
+    if (trashed) return { status: "trashed" as const, id };
+    if (duplicate) return { status: "duplicate" as const, id };
+    await Promise.all([
+      retry(() => putBlob(`/api/uploads/${id}/thumb`, media.thumb)),
+      retry(() => putBlob(`/api/uploads/${id}/preview`, media.preview)),
+      sendOriginal(id),
+    ]);
+    const added = await retry(() => send<Photo>("POST", `/api/uploads/${id}/commit`));
+    // The photo is safe by now. If this fails, the Similar photos page catches up on it.
+    if (added.kind === "image") {
+      await look(media.thumb)
+        .then((bits) => send("POST", "/api/similar/fingerprints", { fingerprints: [{ id, bits } satisfies Fingerprint] }))
+        .catch(() => {});
+    }
+    return { status: "added" as const, photo: added };
+  };
+  const mine = run();
+  sending.set(photo.hash, mine.catch(() => {}));
+  try {
+    return await mine;
+  } finally {
+    sending.delete(photo.hash);
   }
-  return { status: "added", photo };
 }
 
 /** What a thumbnail looks like, to find similar photos. A damaged one is as good as blank. */
@@ -82,32 +100,40 @@ export async function lookAt(url: string): Promise<string | null> {
 const putBlob = (url: string, body: Blob, type = body.type) =>
   request(url, { method: "PUT", body, headers: { "content-type": type } });
 
-async function uploadParts(id: string, file: File): Promise<void> {
+export async function sendParts(
+  id: string,
+  size: number,
+  sendPart: (part: number, uploadId: string, offset: number) => Promise<unknown>,
+): Promise<void> {
   const { uploadId } = await retry(() => send<{ uploadId: string }>("POST", `/api/uploads/${id}/multipart`));
   const parts: unknown[] = [];
-  for (let offset = 0, n = 1; offset < file.size; offset += PART_SIZE, n++) {
-    const url = `/api/uploads/${id}/multipart/${n}?uploadId=${encodeURIComponent(uploadId)}`;
-    parts.push(await retry(() => putBlob(url, file.slice(offset, offset + PART_SIZE), "application/octet-stream")));
+  for (let offset = 0, n = 1; offset < size; offset += PART_SIZE, n++) {
+    parts.push(await retry(() => sendPart(n, uploadId, offset)));
   }
   await send("POST", `/api/uploads/${id}/multipart/complete`, { uploadId, parts });
 }
 
-/** Retries dropped connections and server errors; a 4xx will not get better by asking again. */
-async function retry<T>(run: () => Promise<T>): Promise<T> {
+/** Retries dropped connections and server errors; a 4xx or a used-up limit will not get better by asking again. */
+export async function retry<T>(run: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await run();
     } catch (err) {
-      if (attempt === 3 || (err instanceof ApiError && err.status >= 400 && err.status < 500)) throw err;
+      if (attempt === 3 || (err instanceof ApiError && (err.code || (err.status >= 400 && err.status < 500)))) throw err;
       await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
     }
   }
 }
 
-async function hashFile(file: File): Promise<string> {
+export async function hashFile(file: File): Promise<string> {
   if (file.size <= FULL_HASH_LIMIT) return hex(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
-  const edge = 8 * 1024 * 1024;
-  const sample = new Blob([String(file.size), file.slice(0, edge), file.slice(-edge)]);
+  return hashOfEnds(file.size, file.slice(0, HASH_EDGE), file.slice(-HASH_EDGE));
+}
+
+export const HASH_EDGE = 8 * 1024 * 1024;
+/** Stands in for the hash of a large file, given its first and last bytes. */
+export async function hashOfEnds(size: number, start: Blob, end: Blob): Promise<string> {
+  const sample = new Blob([String(size), start, end]);
   return `p:${hex(await crypto.subtle.digest("SHA-256", await sample.arrayBuffer()))}`;
 }
 
@@ -116,11 +142,14 @@ const hex = (buffer: ArrayBuffer) =>
 
 // ---- Images ----
 
-interface Media {
+export interface Media {
   meta: Omit<NewPhoto, "hash" | "mime" | "filename" | "size">;
   thumb: Blob;
   preview: Blob;
 }
+
+export const readMedia = (file: File, mime: string): Promise<Media> =>
+  MIMES[mime]!.kind === "video" ? readVideo(file) : readImage(file, mime);
 
 async function readImage(file: File, mime: string): Promise<Media> {
   const [bitmap, exif] = await Promise.all([decode(file, mime), readExif(file, mime)]);
@@ -231,23 +260,25 @@ function localTime(date: Date): string {
 
 // ---- Videos ----
 
-async function readVideo(file: File): Promise<Media> {
+/** With a `url` the picture comes from there, and `file` only has to hold the first and last 4 MB. */
+export async function readVideo(file: Blob & { lastModified: number }, remote?: string): Promise<Media> {
   const recorded = await mp4Time(file);
   const { lat, lon } = (await mp4Place(file)) ?? { lat: null, lon: null };
   const base = { takenAt: localTime(recorded ?? new Date(file.lastModified)), dateKnown: recorded !== null, placeRead: true, lat, lon, camera: null, lens: null, exposure: null };
-  const url = URL.createObjectURL(file);
+  const url = remote ?? URL.createObjectURL(file);
+  const patience = remote ? 60_000 : 15_000;
   const video = document.createElement("video");
   try {
     video.muted = true;
     video.playsInline = true;
     video.preload = "auto";
     video.src = url;
-    await event(video, "loadeddata");
+    await event(video, "loadeddata", patience);
     const { videoWidth: width, videoHeight: height } = video;
     if (!width) throw new Error("no picture");
     const duration = Number.isFinite(video.duration) ? video.duration : null;
     video.currentTime = Math.min(0.5, (duration ?? 0) / 2);
-    await event(video, "seeked");
+    await event(video, "seeked", patience);
     return {
       meta: { ...base, width, height, duration },
       thumb: await render(video, width, height, THUMB_EDGE, 0.8),
@@ -266,13 +297,13 @@ async function readVideo(file: File): Promise<Media> {
   } finally {
     video.removeAttribute("src");
     video.load();
-    URL.revokeObjectURL(url);
+    if (!remote) URL.revokeObjectURL(url);
   }
 }
 
-function event(video: HTMLVideoElement, name: string): Promise<void> {
+function event(video: HTMLVideoElement, name: string, patience: number): Promise<void> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("timed out")), 15_000);
+    const timer = setTimeout(() => reject(new Error("timed out")), patience);
     const settle = (run: () => void) => () => {
       clearTimeout(timer);
       run();

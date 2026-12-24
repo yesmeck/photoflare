@@ -132,6 +132,19 @@ export function fingerprints(value: unknown): Fingerprint[] {
   });
 }
 
+/** Which file to copy; `part` for one piece of a large one. */
+export function copyRequest(body: unknown): { id: string; version: string; part: { number: number; uploadId: string } | null } {
+  const b = object(body);
+  // Not `text`, which trims: a file's name may start or end with a space.
+  if (typeof b.id !== "string" || !b.id || b.id.length > 2000) return bad("id is malformed");
+  const file = { id: b.id, version: text(b.version, "version", 200) };
+  if (b.part === undefined) return { ...file, part: null };
+  const part = object(b.part);
+  const n = number(part.number, "part", 1, 10_000);
+  if (!Number.isInteger(n)) bad("part is malformed");
+  return { ...file, part: { number: n, uploadId: text(part.uploadId, "uploadId", 2000) } };
+}
+
 /** Shape only; the WebAuthn library checks everything inside. */
 export function credential<T extends { id: string; response: object }>(value: unknown): T {
   const b = object(value);

@@ -52,7 +52,7 @@ export async function findDevice(env: Env, by: "token" | "media", secret: string
  * A lost phone must not become a way to take over the account, so apps get the library
  * and nothing that hands out access.
  */
-export const allowed = (path: string) => !/^\/api\/(account|people|devices)(\/|$)/.test(path) || path === "/api/devices/current";
+export const allowed = (path: string) => !/^\/api\/(account|people|devices|import)(\/|$)/.test(path) || path === "/api/devices/current";
 
 export async function touch(env: Env, id: string): Promise<void> {
   await env.DB.prepare("UPDATE devices SET last_used_at = ? WHERE id = ?").bind(Date.now(), id).run();

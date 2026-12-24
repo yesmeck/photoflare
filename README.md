@@ -6,6 +6,7 @@ D1 database.
 One app for phones, tablets, computers and the web, from one codebase in `app/`, built with [NSH](https://nsh.dev).
 
 - Upload photos, videos and folders by drag and drop. Exact duplicates are skipped.
+- Import a folder tree from [another R2 bucket](#importing), as the admin.
 - Back up the photos on a phone, tablet or computer, then remove the copies that are safely stored.
 - Look back at photos taken on today's date in earlier years.
 - See where photos and videos were taken on a map.
@@ -100,6 +101,34 @@ stored and not in the trash, and that haven't changed since they were uploaded. 
 system's trash and deleting for good. On iOS, removing a photo also removes it from iCloud Photos. On computers, files
 go to the trash.
 
+## Importing
+
+The admin can copy photos and videos from another R2 bucket **in the same Cloudflare account** into their own library:
+Account → Import photos, in a browser. Until a bucket is connected, that page says so and does nothing else.
+
+1. Uncomment the `IMPORT_BUCKET` line in `wrangler.jsonc` and put in the name of the bucket.
+   If it was made with a jurisdiction, add that too: `"jurisdiction": "eu"`.
+2. `npm run deploy`
+3. Choose one small folder first and check the result, then choose the rest. What is already in the library is not
+   copied again, so choosing the same folders twice is fine.
+4. Afterwards, comment the line out again and deploy. The imported photos don't need it.
+
+The bucket is only listed and read (`src/worker/sources.ts`); a test fails if anything else is ever called on it.
+
+- The browser tab does the work and has to stay open. "Stop", a closed tab or a lost connection only pause it: open the
+  page again **in the same browser** and continue. In another browser, choose the same folders again.
+- Originals are copied inside Cloudflare. The browser still downloads each photo to make the previews and read the
+  details, and for a video over 200 MB only the parts it needs.
+- Each folder can become an album, named after its path.
+- Files the library can't store (RAW files, documents) and files that can't be read are listed with the reason.
+  After a few automatic attempts a file counts as failed; "Try the failed ones again" goes over just those.
+- Dates come from the file. Without one, the file's own time is used if the copying tool kept it (rclone does), or else
+  the day it was put into the bucket. Those are listed too, because they may be wrong.
+
+**Limits:** a photo takes about 7 requests and 20 database writes, so the free plan's 100,000 a day of each are enough
+for roughly 5,000 photos. At the limit the import pauses, and **the whole library is unavailable** until 00:00 UTC.
+Everything is stored a second time, which counts towards R2 storage.
+
 ## Search by content
 
 Workers AI looks at the thumbnail of each photo, and at the still frame of each video, and lists what it sees in English
@@ -138,8 +167,8 @@ visible at commit, which checks that all three files are in R2. Files over 32 MB
 
 `src/worker/library.ts` owns all photo and album access and filters every query by user; `src/worker/contributors.ts`
 owns who may add to an album; `src/worker/auth.ts` owns passkeys, sessions and links; `src/worker/devices.ts` owns
-connected apps; `src/worker/contents.ts` has the AI describe photos; `src/worker/similar.ts` groups the ones that
-look alike. Before upload, `app/web/ingest.ts` prepares files
+connected apps; `src/worker/sources.ts` reads the places to import from; `src/worker/contents.ts` has the AI describe
+photos; `src/worker/similar.ts` groups the ones that look alike. Before upload, `app/web/ingest.ts` prepares files
 in a browser and `app/ext/photoflare-native` does everywhere else.
 
 ## Similar photos
