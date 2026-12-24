@@ -8,8 +8,8 @@ export default defineConfig(async () => ({
       remoteBindings: false, // Never the real, billed AI.
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
-        // Installs have no such bucket until someone sets one up.
-        r2Buckets: { BUCKET: "photos", IMPORT_BUCKET: "import-source" },
+        // Installs only have the first one until someone sets up importing.
+        r2Buckets: { BUCKET: "photos", IMPORT_BUCKET: "import-source", SCANS: "scans" },
         bindings: {
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
         },

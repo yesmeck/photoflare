@@ -1,4 +1,4 @@
 {
   "extends": "./.nsh/tsconfig.json",
-  "include": ["App.tsx", "src/**/*.ts", "src/**/*.tsx", "*.test.tsx", "../src/shared.ts"]
+  "include": ["App.tsx", "src/**/*.ts", "src/**/*.tsx", "*.test.tsx", "*.fixture.tsx", "../src/shared.ts"]
 }

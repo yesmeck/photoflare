@@ -2,14 +2,14 @@
  * Works through a source page by page and keeps track, whatever the source is. Progress is saved after every file, so an
  * import can stop anywhere and go on later. It knows nothing of the page it runs in: `host.ts` gives it what it needs.
  */
-import { DAILY_LIMIT, MAX_STORED, type Album, type SourceFile, type SourcePage, type SourceType } from "../../src/shared";
+import { DAILY_LIMIT, MAX_STORED, type Album, type SourceFile, type SourcePage } from "../../src/shared";
 import { ApiError } from "./http";
 
 export type Phase = "checking" | "ready" | "running" | "paused" | "done";
 
 export interface Job {
   id: string;
-  source: SourceType;
+  source: string;
   /** Paths ending in "/", or "" for everything. */
   folders: string[];
   /** Whether folders become albums. */
@@ -63,14 +63,14 @@ export interface ImportStore {
   saveAlbum(folder: string, id: string): Promise<void>;
 }
 
-export type Imported = { status: "added" | "duplicate" | "trashed"; photo: string; hash: string; dateKnown: boolean };
+export type Imported = { status: "added" | "duplicate" | "trashed"; photo: string; hash: string; dateKnown: boolean } & Pick<SourceFile, "modified" | "ownTime">;
 
 export interface Needs {
   store: ImportStore;
   send<T>(method: string, path: string, body?: unknown): Promise<T>;
   supports(file: SourceFile): boolean;
   /** Prepares a file and gets it into the library the way an upload does. Gives up between two steps once `stopped`. */
-  bring(source: SourceType, file: SourceFile, stopped: () => boolean): Promise<Imported>;
+  bring(source: string, file: SourceFile, stopped: () => boolean): Promise<Imported>;
   /** Runs it unless another tab is importing; says whether it did. */
   alone(run: () => Promise<void>): Promise<boolean>;
   changed(state: State): void;
@@ -113,16 +113,20 @@ export function createImporter({ store, send, supports, bring, alone, changed }:
 
   const keyOf = (id: string) => `${job!.source}:${id}`;
   const page = (now: Job, folder: string, next: string | null) =>
-    send<SourcePage>("GET", `/api/import/${now.source}/files?${new URLSearchParams({ deep: "1", folder, ...(next === null ? {} : { next }) })}`);
+    send<SourcePage>("GET", `/api/import/${encodeURIComponent(now.source)}/files?${new URLSearchParams({ deep: "1", folder, ...(next === null ? {} : { next }) })}`);
+
+  const infoPath = (now: Job, id: string) => `/api/import/${encodeURIComponent(now.source)}/info?${new URLSearchParams({ id })}`;
+  /** Only the name says what it is, and this one doesn't. */
+  const unclear = (file: SourceFile) => file.type === null && !/\.[^./]+$/.test(file.path);
 
   const refusal = (file: SourceFile): string | null =>
-    !supports(file) ? "This file type isn’t supported"
+    !unclear(file) && !supports(file) ? "This file type isn’t supported"
     : file.size === 0 ? "This file is empty"
     : file.size > MAX_SIZE ? "Files over 50 GB can’t be imported"
     : null;
 
   /** Counts what is there. Nothing is kept of it but the sums. */
-  async function check(source: SourceType, folders: string[]): Promise<void> {
+  async function check(source: string, folders: string[]): Promise<void> {
     if (busy) throw new Error("An import is running");
     const ran = await alone(async () => {
       busy = true;
@@ -207,16 +211,18 @@ export function createImporter({ store, send, supports, bring, alone, changed }:
       throw new Halt(`The server keeps failing: ${message}. If you are on Cloudflare’s free plan, today’s limits may be used up.`);
     };
 
-    const one = async (file: SourceFile): Promise<string | null> => {
+    const one = async (listed: SourceFile): Promise<string | null> => {
+      let file = listed;
       const key = keyOf(file.id);
       const issue = (kind: Issue["kind"], reason: string): Issue => ({ key, kind, id: file.id, path: file.path, reason, round: now.round });
-      const refused = refusal(file);
-      if (refused) {
-        await store.save(now, { key, issue: issue("skipped", refused) });
-        return null;
-      }
       try {
-        const { status, photo, hash, dateKnown } = await bring(now.source, file, stopped);
+        if (unclear(file) && file.size > 0) file = await send<SourceFile>("GET", infoPath(now, file.id));
+        const refused = refusal(file);
+        if (refused) {
+          await store.save(now, { key, issue: issue("skipped", refused) });
+          return null;
+        }
+        const { status, photo, hash, dateKnown, modified, ownTime } = await bring(now.source, file, stopped);
         trouble = 0;
         if (status === "trashed") {
           await store.save(now, { key, issue: issue("skipped", "It’s in your trash. Restore it there to keep it") });
@@ -224,12 +230,12 @@ export function createImporter({ store, send, supports, bring, alone, changed }:
         }
         if (status === "added") now.added++;
         else now.known++;
-        const date = new Date(file.modified).toLocaleDateString();
+        const date = new Date(modified).toLocaleDateString();
         await store.save(now, {
           key,
           done: { key, version: file.version, hash, photo, job: now.id },
           issue: status === "added" && !dateKnown
-            ? issue("date", file.ownTime ? `Dated ${date}, when the file was last changed` : `Dated ${date}, when it was put into the source`)
+            ? issue("date", ownTime ? `Dated ${date}, when the file was last changed` : `Dated ${date}, when it was put into the source`)
             : undefined,
         });
         return photo;
@@ -305,7 +311,7 @@ export function createImporter({ store, send, supports, bring, alone, changed }:
       for (const issue of failed.filter((i) => i.round < now.round)) {
         if (stopping) throw new Halt("");
         try {
-          files.push(await send<SourceFile>("GET", `/api/import/${now.source}/info?${new URLSearchParams({ id: issue.id })}`));
+          files.push(await send<SourceFile>("GET", infoPath(now, issue.id)));
         } catch (err) {
           const gone = err instanceof ApiError && err.status === 404;
           await store.save(now, { key: issue.key, issue: { ...issue, round: now.round, reason: gone ? "It’s no longer there" : blame(err) } });

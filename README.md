@@ -6,7 +6,7 @@ D1 database.
 One app for phones, tablets, computers and the web, from one codebase in `app/`, built with [NSH](https://nsh.dev).
 
 - Upload photos, videos and folders by drag and drop. Exact duplicates are skipped.
-- Import a folder tree from [another R2 bucket](#importing), as the admin.
+- Import folders from [other R2 buckets](#importing), as the admin.
 - Back up the photos on a phone, tablet or computer, then remove the copies that are safely stored.
 - Look back at photos taken on today's date in earlier years.
 - See where photos and videos were taken on a map.
@@ -103,17 +103,32 @@ go to the trash.
 
 ## Importing
 
-The admin can copy photos and videos from another R2 bucket **in the same Cloudflare account** into their own library:
-Account → Import photos, in a browser. Until a bucket is connected, that page says so and does nothing else.
+The admin can copy photos and videos from other R2 buckets **in the same Cloudflare account** into their own library:
+Account → Import photos, in a browser. Choose a bucket, then folders. "Continue" checks how much there is, and "Start
+import" copies it. Until one of these is set up, that page says so and does nothing else.
 
-1. Uncomment the `IMPORT_BUCKET` line in `wrangler.jsonc` and put in the name of the bucket.
-   If it was made with a jurisdiction, add that too: `"jurisdiction": "eu"`.
-2. `npm run deploy`
-3. Choose one small folder first and check the result, then choose the rest. What is already in the library is not
-   copied again, so choosing the same folders twice is fine.
-4. Afterwards, comment the line out again and deploy. The imported photos don't need it.
+**All buckets, with a read-only key.** The page then lists every bucket but the library's own.
 
-The bucket is only listed and read (`src/worker/sources.ts`); a test fails if anything else is ever called on it.
+1. In the Cloudflare dashboard, open R2 object storage. Under Account Details, next to API Tokens, press Manage.
+2. Press Create Account API token. Permission: **Admin Read only**, the only one that can list buckets and read files
+   but [can't change anything](https://developers.cloudflare.com/r2/api/tokens/#permissions). Set it to expire soon.
+3. Save the three values with these commands. Each asks for its value; paste it there and nowhere else. They work at once.
+
+       npx wrangler secret put IMPORT_ACCOUNT_ID    # Account Details on the same page
+       npx wrangler secret put IMPORT_KEY_ID        # "Access Key ID"
+       npx wrangler secret put IMPORT_KEY_SECRET    # "Secret Access Key", which is shown only once
+
+4. After importing, delete the token in the dashboard, and run `npx wrangler secret delete` with each of the three names.
+   To replace the key, make a new token, repeat step 3 and delete the old token.
+
+The key can read every bucket of the account, so it is kept only as Worker secrets and never shown. `src/worker/s3.ts`
+signs nothing but GET and HEAD.
+
+**One bucket, without a key.** Uncomment the `IMPORT_BUCKET` line in `wrangler.jsonc`, put in the name of the bucket, and
+`"jurisdiction": "eu"` if it was made with one. Then `npm run deploy`. Afterwards, comment it out and deploy again.
+
+Import one small folder first and check the result, then the rest. What is already in the library is not copied again, so
+choosing the same folders twice is fine. The buckets are only listed and read, and tests fail if anything else is tried.
 
 - The browser tab does the work and has to stay open. "Stop", a closed tab or a lost connection only pause it: open the
   page again **in the same browser** and continue. In another browser, choose the same folders again.

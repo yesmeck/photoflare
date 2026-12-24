@@ -1,24 +1,21 @@
-import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiError } from "../app/web/http";
-import { albumTitle, createImporter, outermost, type Done, type Imported, type ImportStore, type Issue, type Job } from "../app/web/importer";
-import { DAILY_LIMIT, PART_SIZE, type Album, type SourceFile, type SourceInfo, type SourcePage } from "../src/shared";
+import { albumTitle, outermost } from "../app/web/importer";
+import { DAILY_LIMIT, PART_SIZE, type Album, type SourceFile, type SourcePage, type Sources } from "../src/shared";
 import worker from "../src/worker/index";
-import { bytes, Client, ORIGIN, reset, signedIn } from "./helpers";
+import { Client, reset, signedIn } from "./helpers";
+import { ask, importer, memoryStore, query, send, sha256, world } from "./importing";
 
 let me: Client;
 const source = env.IMPORT_BUCKET;
 
-const hex = (data: ArrayBuffer) => [...new Uint8Array(data)].map((b) => b.toString(16).padStart(2, "0")).join("");
-const sha256 = async (data: BufferSource) => hex(await crypto.subtle.digest("SHA-256", data));
-const query = (values: Record<string, string>) => new URLSearchParams(values).toString();
 const everything = async () =>
   (await source.list({ include: ["customMetadata", "httpMetadata"] })).objects.map((o) => [o.key, o.version, o.etag, o.uploaded.getTime(), o.customMetadata]);
 
 beforeEach(async () => {
   await reset();
-  me = await signedIn("owner");
+  me = world.me = await signedIn("owner");
   for (const { key } of (await source.list()).objects) await source.delete(key);
 });
 
@@ -34,83 +31,7 @@ const guarded = {
     },
   }),
 } as Env;
-
-/** Requests of a signed-in person, answered by the Worker with this environment. */
-async function ask(path: string, init: RequestInit = {}, client = me, as: Env = guarded): Promise<Response> {
-  const headers = new Headers(init.headers);
-  headers.set("cookie", [...client.cookies].map(([k, v]) => `${k}=${v}`).join("; "));
-  const ctx = createExecutionContext();
-  const res = await worker.fetch!(new Request(ORIGIN + path, { ...init, headers }) as never, as, ctx);
-  await waitOnExecutionContext(ctx);
-  return res;
-}
-
-const send = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
-  const res = await ask(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
-  const answer = (await res.json()) as { error?: string; code?: string };
-  if (!res.ok) throw new ApiError(answer.error!, res.status, answer.code);
-  return answer as T;
-};
-
-// ---- The engine, against the real Worker, with a stand-in for what only a browser can do ----
-
-function memoryStore(): ImportStore {
-  const now = { job: null as Job | null, done: new Map<string, Done>(), issues: new Map<string, Issue>(), albums: new Map<string, string>() };
-  const of = (kind: Issue["kind"]) => [...now.issues.values()].filter((i) => i.kind === kind).sort((a, b) => (a.key < b.key ? -1 : 1));
-  return {
-    job: async () => structuredClone(now.job),
-    save: async (job, result) => {
-      now.job = structuredClone(job);
-      if (result?.done) now.done.set(result.key, result.done);
-      if (result?.issue) now.issues.set(result.key, result.issue);
-      else if (result) now.issues.delete(result.key);
-    },
-    done: async (key) => now.done.get(key) ?? null,
-    issues: async (kind, after, limit) => of(kind).filter((i) => i.key > after).slice(0, limit),
-    counts: async () => ({ skipped: of("skipped").length, failed: of("failed").length, date: of("date").length }),
-    clearIssues: async () => now.issues.clear(),
-    album: async (folder) => now.albums.get(folder) ?? null,
-    saveAlbum: async (folder, id) => void now.albums.set(folder, id),
-  };
-}
-
-type Bring = (file: SourceFile) => Promise<void> | void;
-
-/** Like `bring.ts`, but the previews are made up. */
-async function bring(file: SourceFile, stopped: () => boolean): Promise<Imported> {
-  const res = await ask(`/api/import/r2/file?${query({ id: file.id, version: file.version, type: "image/jpeg" })}`);
-  if (!res.ok) throw new ApiError(((await res.json()) as { error: string }).error, res.status);
-  const hash = await sha256(await res.arrayBuffer());
-  const reserved = await send<{ id: string; duplicate: boolean; trashed: boolean }>("POST", "/api/photos", {
-    hash, mime: "image/jpeg", filename: file.path.split("/").pop(), size: file.size, width: 4, height: 3,
-    takenAt: new Date(file.modified).toISOString().slice(0, 19), dateKnown: false, placeRead: true,
-  });
-  const { id } = reserved;
-  if (reserved.trashed || reserved.duplicate) return { status: reserved.trashed ? "trashed" : "duplicate", photo: id, hash, dateKnown: false };
-  await me.put(id, "thumb", bytes("t"));
-  await me.put(id, "preview", bytes("p"));
-  if (stopped()) throw new Error("Stopped");
-  await send("POST", `/api/import/r2/copy/${id}`, { id: file.id, version: file.version });
-  await send("POST", `/api/uploads/${id}/commit`);
-  return { status: "added", photo: id, hash, dateKnown: false };
-}
-
-function importer(store: ImportStore, before: Bring = () => {}) {
-  const brought: string[] = [];
-  const it = createImporter({
-    store,
-    send,
-    supports: (file) => /\.jpe?g$/i.test(file.path),
-    bring: async (_source, file, stopped) => {
-      await before(file);
-      brought.push(file.path);
-      return bring(file, stopped);
-    },
-    alone: async (run) => (await run(), true),
-    changed: () => {},
-  });
-  return { ...it, brought };
-}
+world.env = guarded;
 
 const put = async (files: Record<string, string>) => {
   for (const [key, content] of Object.entries(files)) await source.put(key, content);
@@ -133,11 +54,13 @@ describe("who may import, and from where", () => {
   it("is off until a bucket is set up", async () => {
     const { IMPORT_BUCKET: _, ...without } = env;
     const off = (path: string) => ask(path, {}, me, without as unknown as Env);
-    expect(await (await off("/api/import")).json()).toEqual({ sources: [] });
+    expect(await (await off("/api/import")).json()).toEqual({ sources: [], byKey: false, problem: null });
     const res = await off("/api/import/r2/files");
     expect(res.status).toBe(404);
     expect(((await res.json()) as { error: string }).error).toContain("Nothing to import from is set up");
-    expect(await (await ask("/api/import")).json()).toEqual({ sources: [{ type: "r2", name: "R2 bucket" }] satisfies SourceInfo[] });
+    expect(await (await ask("/api/import")).json()).toEqual({
+      sources: [{ id: "r2", name: "Connected bucket", kind: "bound", jurisdiction: null }], byKey: false, problem: null,
+    } satisfies Sources);
     expect((await ask("/api/import/dropbox/files")).status).toBe(404);
   });
 });
@@ -344,7 +267,7 @@ describe("an import", () => {
   it("pauses at a daily limit or without a connection, and blames no file for it", async () => {
     for (const error of [new ApiError("The daily limit is used up", 503, DAILY_LIMIT), new ApiError("Too many", 429), new ApiError("No connection", 0)]) {
       await reset();
-      me = await signedIn("owner");
+      me = world.me = await signedIn("owner");
       await put({ "a.jpg": "a", "b.jpg": "b" });
       let limited = true;
       const it = importer(memoryStore(), (file) => { if (limited && file.path === "b.jpg") throw error; });

@@ -4,6 +4,7 @@ declare global {
     interface Env {
       TEST_MIGRATIONS: D1Migration[];
       IMPORT_BUCKET: R2Bucket;
+      SCANS: R2Bucket;
     }
   }
 }
