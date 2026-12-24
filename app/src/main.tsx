@@ -7,8 +7,9 @@ import { TRASH_DAYS, type Album, type User } from "../../src/shared";
 import { Account, pageOrigin } from "./account";
 import { mediaUrl } from "./api";
 import { Backup } from "./backup";
+import { AlbumPeoplePage } from "./contributors";
 import { device, followDevice, pending, startDevice } from "./device";
-import { formatBytes, formatDayOfYear, formatMonth, nextMonth, plural, yearsAgo } from "./format";
+import { formatBytes, formatDay, formatDayOfYear, formatMonth, nextMonth, plural, yearsAgo } from "./format";
 import { Grid, LoadFailed, Timeline } from "./grid";
 import { createLibrary, type Library, type View as Page } from "./library";
 import { PhotoMap } from "./map";
@@ -44,7 +45,7 @@ export function Main(props: { user: User; onUserChange: () => void; onSignOut: (
   const width = signal(0);
   const title = () => {
     const view = lib.view();
-    return view.kind === "album" ? (lib.album()?.title ?? "Album") : view.kind === "tag" ? view.value : TITLES[view.kind]!;
+    return view.kind === "album" ? (lib.album()?.title ?? "Album") : view.kind === "people" ? "People" : view.kind === "tag" ? view.value : TITLES[view.kind]!;
   };
   const timeline = () => isWide() && lib.hasPhotos() && lib.view().kind !== "memories" && (lib.months()?.length ?? 0) > 1;
   const bottom = () => (isWide() ? 100 : 40) + (lib.selected().size ? 60 : 0);
@@ -79,6 +80,9 @@ export function Main(props: { user: User; onUserChange: () => void; onSignOut: (
           <If when={lib.view().kind === "map"}>
             <PageHead lib={lib} title={title()} />
             <PhotoMap lib={lib} bottom={isWide() ? 16 : 12} />
+          </If>
+          <If when={lib.view().kind === "people"}>
+            <AlbumPeoplePage lib={lib} bottom={bottom()} />
           </If>
           <If when={lib.view().kind === "backup"}>
             <PageHead lib={lib} title={title()} />
@@ -201,7 +205,7 @@ function Place(props: { icon?: IconName; label: string; note?: string; current: 
 function Tabs(props: { lib: Library }) {
   const tabs: { to: string; kinds: Page["kind"][]; icon: IconName; label: string }[] = [
     { to: "/", kinds: ["all"], icon: "library", label: "Library" },
-    { to: "/albums", kinds: ["albums", "album", "favorites", "videos", "memories", "map", "place", "tag", "trash"], icon: "album", label: "Albums" },
+    { to: "/albums", kinds: ["albums", "album", "people", "favorites", "videos", "memories", "map", "place", "tag", "trash"], icon: "album", label: "Albums" },
     ...(isWeb ? [] : [{ to: "/backup", kinds: ["backup"] as Page["kind"][], icon: "device" as const, label: "Back up" }]),
     { to: "/account", kinds: ["account"], icon: "person", label: "Account" },
   ];
@@ -297,9 +301,16 @@ function PageHead(props: { lib: Library; title: string }) {
         <If when={lib.view().kind === "albums"}>
           <Button testID="new-album" label="New album" onPress={() => void lib.newAlbum()} />
         </If>
-        <If when={lib.album()}>
-          <View class="flex-row flex-wrap gap-2">
+        <If when={lib.album()?.owner}>
+          <View class="max-w-full flex-row flex-wrap gap-2">
+            <Button testID="people" icon="person" label="People" onPress={() => go(`/albums/${lib.album()!.id}/people`)} />
+            <Button label="Leave album" onPress={() => void lib.leaveAlbum(lib.album()!)} />
+          </View>
+        </If>
+        <If when={lib.album()?.owner === null}>
+          <View class="max-w-full flex-row flex-wrap gap-2">
             <Button icon="link" label={lib.album()?.shareToken ? "Shared" : "Share"} onPress={() => void share(lib.album()!)} />
+            <Button testID="people" icon="person" label={lib.album()?.contributors ? `People (${lib.album()!.contributors})` : "People"} onPress={() => go(`/albums/${lib.album()!.id}/people`)} />
             <Button label="Rename" onPress={() => void lib.renameAlbum(lib.album()!)} />
             <Button label="Delete album" onPress={() => void lib.deleteAlbum(lib.album()!)} />
           </View>
@@ -310,6 +321,9 @@ function PageHead(props: { lib: Library; title: string }) {
       </If>
       <If when={lib.view().kind === "all" && !lib.q() && !lib.before() && lib.memories()?.length}>
         <Memories lib={lib} />
+      </If>
+      <If when={lib.album()?.owner}>
+        <View class="pt-2"><Hint>{`${lib.album()?.owner}’s album. You can add photos and remove the ones you added.${lib.album()?.viaLink ? " Anyone with its link can look at it." : ""}`}</Hint></View>
       </If>
       <If when={lib.view().kind === "trash" && lib.feed.photos().length > 0}>
         <Hint>{`Items are deleted for good ${TRASH_DAYS} days after you trash them.`}</Hint>
@@ -368,8 +382,11 @@ async function shareAlbum(lib: Library, album: Album) {
 }
 
 function NoPhotos(props: { lib: Library }) {
-  const { feed, q, view, refresh } = props.lib;
-  const text = () => (q() ? [`Nothing matches “${q()}”`, `Search looks at ${byContent(props.lib) ? "what’s in your photos (in English), " : ""}file names, descriptions, tags, cameras and dates like 2024-05.`] : EMPTY_TEXT[view().kind]!);
+  const { feed, q, view, refresh, albums, album } = props.lib;
+  const gone = () => view().kind === "album" && albums() !== null && !album();
+  const text = () =>
+    gone() ? ["This album isn’t here", "It may have been deleted, or you’re no longer one of the people who add to it."] :
+    (q() ? [`Nothing matches “${q()}”`, `Search looks at ${byContent(props.lib) ? "what’s in your photos (in English), " : ""}file names, descriptions, tags, cameras and dates like 2024-05.`] : EMPTY_TEXT[view().kind]!);
   return (
     <>
       <If when={feed.error()}>
@@ -412,7 +429,7 @@ function Albums(props: { lib: Library; width: number; bottom: number; title: str
                   <If when={a().coverId}><Image src={mediaUrl(a().coverId!, "thumb")} class="h-full w-full" /></If>
                 </View>
                 <Text class="mt-2 text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>{a().title}</Text>
-                <Text class="text-[13px] text-muted-foreground">{`${plural(a().count, "item")}${a().shareToken ? " · Shared" : ""}`}</Text>
+                <Text class="text-[13px] text-muted-foreground">{`${plural(a().count, "item")}${a().owner !== null ? ` · ${a().owner}’s` : a().contributors ? ` · ${plural(a().contributors, "contributor")}` : ""}${a().viaLink ? " · Shared" : ""}`}</Text>
               </Press>
             )}
           </Each>
@@ -438,6 +455,8 @@ function Albums(props: { lib: Library; width: number; bottom: number; title: str
 function Selection(props: { lib: Library }) {
   const { lib } = props;
   const ids = () => [...lib.selected()];
+  const chosen = () => lib.feed.photos().filter((p) => lib.selected().has(p.id));
+  const own = () => chosen().every((p) => p.addedBy === null);
   const allFavorite = () => lib.feed.photos().every((p) => !lib.selected().has(p.id) || p.favorite);
   return (
     <If when={lib.selected().size > 0 && !lib.photo()}>
@@ -449,13 +468,19 @@ function Selection(props: { lib: Library }) {
             when={lib.view().kind === "trash"}
             else={
               <>
-                <IconButton icon="heart" filled={allFavorite()} label={allFavorite() ? "Remove from favorites" : "Add to favorites"} onPress={() => void lib.favorite(ids(), !allFavorite())} />
-                <IconButton icon="album" label="Add to album" onPress={() => void lib.addToAlbum(ids())} />
-                <IconButton icon="tag" label="Add a tag" onPress={() => void lib.tag(ids())} />
-                <If when={lib.albumId()}>
-                  <TextButton label="Remove from album" onPress={() => void lib.removeFromAlbum(ids(), lib.albumId()!)} />
+                <If when={own()}>
+                  <IconButton icon="heart" filled={allFavorite()} label={allFavorite() ? "Remove from favorites" : "Add to favorites"} onPress={() => void lib.favorite(ids(), !allFavorite())} />
+                  <IconButton icon="album" label="Add to album" onPress={() => void lib.addToAlbum(ids())} />
+                  <IconButton icon="tag" label="Add a tag" onPress={() => void lib.tag(ids())} />
                 </If>
-                <IconButton icon="trash" label="Move to trash" onPress={() => void lib.trash(ids())} />
+                <If when={lib.albumId()}>
+                  <If when={chosen().every(lib.canRemove)} else={<Hint>Includes photos others added</Hint>}>
+                    <TextButton label="Remove from album" onPress={() => void lib.removeFromAlbum(ids(), lib.albumId()!)} />
+                  </If>
+                </If>
+                <If when={own()}>
+                  <IconButton icon="trash" label="Move to trash" onPress={() => void lib.trash(ids())} />
+                </If>
               </>
             }
           >
@@ -473,11 +498,17 @@ function OpenPhoto(props: { lib: Library }) {
   const details = signal(false);
   const photo = () => lib.photo()!;
   const trashed = () => photo().deletedAt !== null;
+  const own = () => photo().addedBy === null;
   const download = () =>
     isWeb
       ? host.post("download", `${mediaUrl(photo().id, "original")}?download`)
       : void openUrl(`${pageOrigin()}/?photo=${photo().id}`);
-  const actions = (): JSX.Element => (
+  const removal = (): JSX.Element => (
+    <If when={lib.canRemove(photo())}>
+      <IconButton icon="remove" tone="stage-foreground" label="Remove from album" onPress={() => void lib.removeFromAlbum([photo().id], lib.albumId()!)} />
+    </If>
+  );
+  const ownActions = (): JSX.Element => (
     <>
       <If
         when={trashed()}
@@ -485,6 +516,7 @@ function OpenPhoto(props: { lib: Library }) {
           <>
             <IconButton icon="heart" tone="stage-foreground" filled={photo().favorite} pressed={photo().favorite} label="Favorite" onPress={() => void lib.favorite([photo().id], !photo().favorite)} />
             <IconButton icon="album" tone="stage-foreground" label="Add to album" onPress={() => void lib.addToAlbum([photo().id])} />
+            {removal()}
           </>
         }
       >
@@ -503,6 +535,7 @@ function OpenPhoto(props: { lib: Library }) {
         onShow={(id) => lib.show(id, true)}
         onClose={lib.close}
         onKey={(key) => {
+          if (!own()) return;
           if (key === "i") details.set(!details());
           else if (trashed()) return;
           else if (key === "f") void lib.favorite([photo().id], !photo().favorite);
@@ -513,12 +546,13 @@ function OpenPhoto(props: { lib: Library }) {
           thumb: mediaUrl(p.id, "thumb"),
           // Previews are single frames, so an animated GIF has to come from the original.
           full: mediaUrl(p.id, p.mime === "image/gif" ? "original" : "preview"),
-          video: p.kind === "video" ? mediaUrl(p.id, "original") : undefined,
-          label: p.description || p.filename,
+          video: p.kind === "video" && p.addedBy === null ? mediaUrl(p.id, "original") : undefined,
+          label: p.description || p.filename || `Photo from ${formatDay(p.takenAt)}`,
         })}
-        actions={actions()}
+        actions={<If when={own()} else={removal()}>{ownActions()}</If>}
+        caption={own() ? undefined : [`Added by ${photo().addedBy}`, photo().description, photo().kind === "video" && "Still from a video"].filter(Boolean).join(" · ")}
         side={
-          <If when={details()}>
+          <If when={details() && own()}>
             <Each of={[photo()]} key={(p) => p.id}>
               {(p) => <Details photo={p()} allTags={lib.summary()?.tags.map((t) => t.tag) ?? []} onSave={(patch) => lib.save(p().id, patch)} />}
             </Each>

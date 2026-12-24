@@ -12,6 +12,7 @@ One app for phones, tablets, computers and the web, from one codebase in `app/`,
 - Browse by date, search, tag, favorite, group into albums.
 - Optionally, find photos by what is in them ("beach", "receipt"). [Off by default](#search-by-content), because it can cost money.
 - Share an album by link. Visitors get resized copies with no location or camera data, never originals.
+- Invite people to add to an album. Everyone keeps their own photos.
 - Everyone signs in with a passkey and has their own library. The admin sees how much people store, not what.
 - Deleted items stay in the trash for 30 days.
 
@@ -39,11 +40,32 @@ domain, everyone needs a new link.
 ## People
 
 The admin invites people from the Account page; there is no public sign-up. Links work once (7 days for an invite, 24
-hours for adding a device) and are stored only as hashes. Blocking someone signs them out and pauses their share links;
+hours for adding a device) and are stored only as hashes. Blocking someone signs them out and pauses their share links
+and what they added to other people's albums;
 a blocked person can then be deleted along with their files.
 
-Libraries are private between users in the app. Whoever controls the Cloudflare account can still read the bucket and
+Libraries are private between users in the app, except for what they put in albums they add to together. Whoever controls the Cloudflare account can still read the bucket and
 database directly.
+
+## Albums several people add to
+
+An album's owner invites people from its People page with a link: it works once, for 7 days, for anyone who has an
+account here. There is no list of accounts to pick from, so nobody learns who else has one.
+
+| | Owner | Contributor |
+|---|---|---|
+| Look at everything in the album, and at who adds to it | yes | yes |
+| Add photos from their own library | yes | yes |
+| Take photos out of the album | any | their own |
+| Rename, delete or share the album, invite and remove people | yes | no |
+
+A photo stays in the library of the person who added it, counts towards their storage, and only they can edit or
+delete it. Everyone else, the album's owner included, sees what a share link shows: resized copies and the
+description, with no original, file name, location, camera, tags or favorite, and never on their map, in their
+memories or by searching for any of these. A share link on the album shows contributors' photos too.
+
+When a contributor leaves or is removed, the photos they added leave the album with them and stay in their library.
+Coming back takes a new link and starts empty. Copies a browser already loaded can stay in its cache for up to an hour.
 
 ## Apps
 
@@ -95,10 +117,10 @@ visible at commit, which checks that all three files are in R2. Files over 32 MB
 | `previews/<id>` | Up to 2560 px, metadata removed |
 | `thumbs/<id>` | Up to 640 px |
 
-`src/worker/library.ts` owns all photo and album access and filters every query by user; `src/worker/auth.ts` owns
-passkeys, sessions and links; `src/worker/devices.ts` owns connected apps;
-`src/worker/contents.ts` has the AI describe photos. Before upload, `app/web/ingest.ts` prepares
-files in a browser and `app/ext/photoflare-native` does everywhere else.
+`src/worker/library.ts` owns all photo and album access and filters every query by user; `src/worker/contributors.ts`
+owns who may add to an album; `src/worker/auth.ts` owns passkeys, sessions and links; `src/worker/devices.ts` owns
+connected apps; `src/worker/contents.ts` has the AI describe photos. Before upload, `app/web/ingest.ts` prepares files
+in a browser and `app/ext/photoflare-native` does everywhere else.
 
 ## Memories
 

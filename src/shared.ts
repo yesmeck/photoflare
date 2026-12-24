@@ -22,6 +22,8 @@ export interface Photo {
   favorite: boolean;
   deletedAt: number | null;
   tags: string[];
+  /** Who added it, when that isn't you. Such a photo has only what a share link reveals; the rest is left blank. */
+  addedBy: string | null;
 }
 
 export interface NewPhoto {
@@ -83,9 +85,31 @@ export interface SharedPhoto {
 export interface Album {
   id: string;
   title: string;
+  /** Only its owner gets this. */
   shareToken: string | null;
+  /** Anyone with the link can look at it. */
+  viaLink: boolean;
   count: number;
   coverId: string | null;
+  /** Whose album it is, when it isn't yours but you can add to it. */
+  owner: string | null;
+  /** How many people besides the owner can add to it. */
+  contributors: number;
+}
+
+export interface AlbumPeople {
+  contributors: { id: string; name: string; photos: number }[];
+  /** Empty for everyone but the owner. */
+  invites: PendingInvite[];
+}
+
+/** What someone sees before they accept an invitation to add to an album. */
+export interface AlbumInvite {
+  id: string;
+  title: string;
+  owner: string;
+  viaLink: boolean;
+  joined: boolean;
 }
 
 export interface Page<T> {
