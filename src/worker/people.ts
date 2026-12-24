@@ -64,6 +64,7 @@ export async function setBlocked(env: Env, id: string, blocked: boolean): Promis
       id,
     ),
     env.DB.prepare("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE id = ? AND status = 'blocked')").bind(id),
+    env.DB.prepare("DELETE FROM devices WHERE user_id IN (SELECT id FROM users WHERE id = ? AND status = 'blocked')").bind(id),
   ]);
   return updated!.meta.changes > 0;
 }

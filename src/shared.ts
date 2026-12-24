@@ -101,6 +101,8 @@ export const MIMES: Record<string, { kind: Kind; ext: string }> = {
 /** Files above this size go up in parts: Cloudflare rejects request bodies over 100 MB. */
 export const PART_SIZE = 32 * 1024 * 1024;
 export const MAX_BULK = 300;
+/** Each one is looked up in storage, which a single request can only do so many times. */
+export const MAX_STORED = 40;
 export const TRASH_DAYS = 30;
 
 export interface User {
@@ -116,6 +118,14 @@ export interface Passkey {
   lastUsedAt: number | null;
   /** The one this session signed in with. */
   current: boolean;
+}
+
+/** A phone, tablet or desktop app connected to an account. */
+export interface Device {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastUsedAt: number;
 }
 
 /** What the admin sees about someone: usage, never content. */

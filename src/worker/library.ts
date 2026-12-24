@@ -222,6 +222,26 @@ export async function reservePhoto(
   return { id: row.id, duplicate: row.status === "ready", trashed: row.deleted_at !== null };
 }
 
+/**
+ * The ones among `hashes` whose original is in storage, whole, and not in the trash. Asks the bucket itself, because
+ * an app deletes its own copy on the strength of this answer.
+ */
+export async function findStored(env: Env, userId: string, hashes: string[]): Promise<string[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM photos WHERE user_id = ? AND status = 'ready' AND deleted_at IS NULL
+     AND hash IN (SELECT value FROM json_each(?))`,
+  )
+    .bind(userId, JSON.stringify(hashes))
+    .all<PhotoRow>();
+  const found = await Promise.all(
+    results.map(async (row) => {
+      const original = await env.BUCKET.head(objectKey(row, "original"));
+      return original?.size === row.size ? row.hash : null;
+    }),
+  );
+  return found.filter((hash) => hash !== null);
+}
+
 /** Makes an upload visible, but only once every object it needs is really in R2. */
 export async function commitPhoto(env: Env, row: PhotoRow): Promise<Photo | null> {
   const [original, preview, thumb] = await Promise.all([

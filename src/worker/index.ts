@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { PART_SIZE, VARIANTS, type Variant } from "../shared";
 import * as auth from "./auth";
+import * as devices from "./devices";
 import * as library from "./library";
 import { serveMedia } from "./media";
 import * as people from "./people";
@@ -16,6 +17,17 @@ const notFound = (): never => {
 
 const signInFirst = (): never => {
   throw new HTTPException(401, { message: "Sign in to continue" });
+};
+
+/** A browser by its session cookie, a connected app by its token. */
+const whoIs = async (c: Context<auth.AppEnv>): Promise<auth.Session | null> => {
+  const bearer = c.req.header("authorization")?.match(/^Bearer ([0-9a-f]{64})$/)?.[1];
+  return bearer ? devices.findDevice(c.env, "token", bearer) : auth.getSession(c);
+};
+
+const limitSignIns = async (c: Context<auth.AppEnv>) => {
+  const { success } = await c.env.LOGIN_LIMIT.limit({ key: c.req.header("cf-connecting-ip") ?? "local" });
+  if (!success) throw new HTTPException(429, { message: "Too many attempts. Wait a minute and try again." });
 };
 
 const variantOf = (value: string): Variant =>
@@ -46,13 +58,13 @@ app.use(async (c, next) => {
 // ---- Public: signing in, joining, and albums opened through a share link ----
 
 app.get("/api/session", async (c) => {
-  const user = await auth.getSession(c);
+  const user = await whoIs(c);
+  if (user?.deviceId) c.executionCtx.waitUntil(devices.touch(c.env, user.deviceId));
   return c.json({ user: user && { id: user.id, name: user.name, isAdmin: user.isAdmin } });
 });
 
 app.post("/api/auth/login/options", async (c) => {
-  const { success } = await c.env.LOGIN_LIMIT.limit({ key: c.req.header("cf-connecting-ip") ?? "local" });
-  if (!success) throw new HTTPException(429, { message: "Too many attempts. Wait a minute and try again." });
+  await limitSignIns(c);
   return c.json(await auth.loginOptions(c));
 });
 
@@ -85,6 +97,13 @@ app.post("/api/auth/register/verify", async (c) => {
   return c.json({ ok: true });
 });
 
+/** An app trades the code its browser page gave it for its own token. */
+app.post("/api/devices/connect", async (c) => {
+  await limitSignIns(c);
+  const b = validate.object(await c.req.json());
+  return c.json(await devices.connect(c.env, validate.text(b.code, "code", 100), validate.text(b.verifier, "verifier", 200)));
+});
+
 app.post("/api/logout", async (c) => {
   await auth.endSession(c);
   return c.json({ ok: true });
@@ -112,7 +131,13 @@ app.get("/api/share/:token/media/:id/:variant", async (c) => {
 // ---- Everything below needs a session, and only ever touches that user's library ----
 
 app.use(async (c, next) => {
-  c.set("user", (await auth.getSession(c)) ?? signInFirst());
+  // Image views can't send headers, so apps put a key that only reads files into the address.
+  const key = c.req.method === "GET" && c.req.path.startsWith("/media/") ? c.req.query("key") : undefined;
+  const user = (key ? await devices.findDevice(c.env, "media", key) : await whoIs(c)) ?? signInFirst();
+  if (user.deviceId && !devices.allowed(c.req.path)) {
+    throw new HTTPException(403, { message: "Manage your account in a browser" });
+  }
+  c.set("user", user);
   await next();
 });
 
@@ -147,6 +172,12 @@ app.get("/api/photos", async (c) => {
 app.get("/api/months", async (c) => c.json(await library.listMonths(c.env, c.var.user.id, filterOf((name) => c.req.query(name)))));
 
 app.post("/api/photos", async (c) => c.json(await library.reservePhoto(c.env, c.var.user.id, validate.newPhoto(await c.req.json()))));
+
+/** Which of these files are safely stored at this moment. Apps ask right before deleting their own copy. */
+app.post("/api/photos/stored", async (c) => {
+  const hashes = validate.hashes((validate.object(await c.req.json())).hashes);
+  return c.json({ stored: await library.findStored(c.env, c.var.user.id, hashes) });
+});
 
 app.post("/api/photos/bulk", async (c) => {
   const { ids, op } = validate.bulkRequest(await c.req.json());
@@ -280,6 +311,20 @@ app.delete("/api/account/passkeys/:id", async (c) => {
 });
 
 app.post("/api/account/link", async (c) => c.json({ token: await auth.createInvite(c.env, c.var.user.name, c.var.user.id) }));
+
+app.post("/api/devices", async (c) => {
+  const b = validate.object(await c.req.json());
+  const code = await devices.authorize(c.env, c.var.user.id, validate.text(b.name, "name", 60), validate.sha256(b.challenge, "challenge"));
+  return c.json({ code }, 201);
+});
+
+app.get("/api/devices", async (c) => c.json(await devices.list(c.env, c.var.user)));
+
+app.delete("/api/devices/:id", async (c) => {
+  const id = c.req.param("id");
+  await devices.remove(c.env, c.var.user.id, id === "current" ? (c.var.user.deviceId ?? "") : id);
+  return c.json({ ok: true });
+});
 
 // ---- People, for the admin ----
 

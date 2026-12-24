@@ -20,7 +20,9 @@ const SESSION_DAYS = 90;
 const CHALLENGE_MINUTES = 5;
 
 export interface Session extends User {
-  passkeyId: string;
+  /** What this session signed in with: a passkey in a browser, or a connected app. */
+  passkeyId: string | null;
+  deviceId: string | null;
 }
 export type AppEnv = { Bindings: Env; Variables: { user: Session } };
 type Ctx = Context<AppEnv>;
@@ -29,7 +31,7 @@ const fail = (status: 400 | 401 | 403 | 404, message: string): never => {
   throw new HTTPException(status, { message });
 };
 
-const randomToken = () =>
+export const randomToken = () =>
   [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 export async function hashToken(token: string): Promise<string> {
@@ -57,7 +59,7 @@ export async function getSession(c: Ctx): Promise<Session | null> {
   )
     .bind(await hashToken(token), Date.now())
     .first<{ id: string; name: string; is_admin: number; passkey_id: string }>();
-  return row && { id: row.id, name: row.name, isAdmin: row.is_admin === 1, passkeyId: row.passkey_id };
+  return row && { id: row.id, name: row.name, isAdmin: row.is_admin === 1, passkeyId: row.passkey_id, deviceId: null };
 }
 
 async function startSession(c: Ctx, userId: string, passkeyId: string): Promise<void> {
@@ -200,7 +202,7 @@ export async function registrationOptions(c: Ctx, by: { token: string; name: str
     .bind(userId)
     .all<{ id: string; transports: string }>();
   const options = await generateRegistrationOptions({
-    rpName: "Photos",
+    rpName: "Photoflare",
     rpID: relyingParty(c).id,
     userName: name,
     userID: new TextEncoder().encode(userId) as Uint8Array<ArrayBuffer>,

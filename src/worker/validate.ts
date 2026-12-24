@@ -1,5 +1,5 @@
 import { HTTPException } from "hono/http-exception";
-import { MAX_BULK, MIMES, type BulkAction, type NewPhoto } from "../shared";
+import { MAX_BULK, MAX_STORED, MIMES, type BulkAction, type NewPhoto } from "../shared";
 
 const bad = (message: string): never => {
   throw new HTTPException(400, { message });
@@ -16,6 +16,18 @@ export function text(value: unknown, name: string, max: number, min = 1): string
   const trimmed = value.trim();
   if (trimmed.length < min || trimmed.length > max) return bad(`${name} must be ${min}–${max} characters`);
   return trimmed;
+}
+
+export function sha256(value: unknown, name: string): string {
+  return typeof value === "string" && /^[0-9a-f]{64}$/.test(value) ? value : bad(`${name} is malformed`);
+}
+
+/** Only whole-file hashes: a fingerprint doesn't prove that every byte arrived. */
+export function hashes(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_STORED) {
+    return bad(`hashes must list 1–${MAX_STORED} files`);
+  }
+  return value.map((hash) => sha256(hash, "hash"));
 }
 
 function optionalText(value: unknown, name: string): string | null {
