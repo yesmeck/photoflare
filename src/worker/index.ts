@@ -335,24 +335,24 @@ app.use("/api/import/*", async (c, next) => {
   await next();
 });
 
-app.get("/api/import", (c) => c.json({ sources: sources.listSources(c.env) }));
+app.get("/api/import", async (c) => c.json(await sources.listSources(c.env)));
 
 /** Finished files of exactly this size that were uploaded with a full hash, which a large import can't compare with. */
 app.get("/api/import/twins", async (c) => c.json(await library.listTwins(c.env, c.var.user.id, Number(c.req.query("size")))));
 
 app.get("/api/import/:source/files", async (c) => {
-  const source = sources.openSource(c.env, c.req.param("source"));
+  const source = await sources.openSource(c.env, c.req.param("source"));
   return c.json(await source.list({ folder: c.req.query("folder") ?? "", deep: c.req.query("deep") === "1", next: c.req.query("next") }));
 });
 
 app.get("/api/import/:source/info", async (c) =>
-  c.json((await sources.openSource(c.env, c.req.param("source")).find(c.req.query("id") ?? "")) ?? notFound()));
+  c.json((await (await sources.openSource(c.env, c.req.param("source"))).find(c.req.query("id") ?? "")) ?? notFound()));
 
-app.get("/api/import/:source/file", (c) => sources.serveFile(sources.openSource(c.env, c.req.param("source")), c.req.raw));
+app.get("/api/import/:source/file", async (c) => sources.serveFile(await sources.openSource(c.env, c.req.param("source")), c.req.raw));
 
 app.post("/api/import/:source/copy/:id", async (c) => {
-  const source = sources.openSource(c.env, c.req.param("source"));
   const row = await uploading(c);
+  const source = await sources.openSource(c.env, c.req.param("source"));
   return c.json(await sources.copyOriginal(c.env, source, row, validate.copyRequest(await c.req.json())));
 });
 

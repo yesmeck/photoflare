@@ -1,5 +1,4 @@
 /** What the app asks of the browser it runs in: passkeys, and reading the files people hand it. */
-import type { SourceType } from "../../src/shared";
 import { bring, supports } from "./bring";
 import { send } from "./http";
 import { createImporter, type Issue, type State } from "./importer";
@@ -90,7 +89,7 @@ const functions = new Map<string, (args: never) => unknown>([
   ["download", download],
   ["place.read", readPlace],
   ["import.state", importer.state],
-  ["import.check", ({ source, folders }: { source: SourceType; folders: string[] }) => importer.check(source, folders)],
+  ["import.check", ({ source, folders }: { source: string; folders: string[] }) => importer.check(source, folders)],
   ["import.start", ({ albums }: { albums: boolean }) => importer.start(albums)],
   ["import.continue", importer.carryOn],
   ["import.retry", importer.retry],

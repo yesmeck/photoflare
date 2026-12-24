@@ -234,12 +234,23 @@ export const MOVE_MINUTES = 15;
 
 // ---- Importing from somewhere else ----
 
-/** Where files can be imported from. Each one is implemented in src/worker/sources.ts. */
-export type SourceType = "r2";
-
+/** A place to import from. Each kind is implemented in src/worker/sources.ts. */
 export interface SourceInfo {
-  type: SourceType;
+  /** What progress is kept under, so it must stay the same. */
+  id: string;
   name: string;
+  /** `bound`: chosen when the Worker is deployed. `bucket`: found with the key. */
+  kind: "bound" | "bucket";
+  /** Where a bucket's files have to stay, if it was made that way. */
+  jurisdiction: string | null;
+}
+
+export interface Sources {
+  sources: SourceInfo[];
+  /** Whether a key is set up, with which all buckets can be listed. */
+  byKey: boolean;
+  /** Why some or all of them couldn't be listed. */
+  problem: string | null;
 }
 
 export interface SourceFile {
@@ -254,8 +265,8 @@ export interface SourceFile {
   modified: number;
   /** Whether `modified` is the file's own time rather than when it was put there. */
   ownTime: boolean;
-  /** The type the source has on record, which may be wrong or empty. */
-  type: string;
+  /** The type the source has on record, which may be wrong or empty. Null: only known once the file is looked at by itself. */
+  type: string | null;
 }
 
 export interface SourcePage {
