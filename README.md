@@ -10,6 +10,7 @@ One app for phones, tablets, computers and the web, from one codebase in `app/`,
 - Look back at photos taken on today's date in earlier years.
 - See where photos and videos were taken on a map.
 - Browse by date, search, tag, favorite, group into albums.
+- Optionally, find photos by what is in them ("beach", "receipt"). [Off by default](#search-by-content), because it can cost money.
 - Share an album by link. Visitors get resized copies with no location or camera data, never originals.
 - Everyone signs in with a passkey and has their own library. The admin sees how much people store, not what.
 - Deleted items stay in the trash for 30 days.
@@ -58,6 +59,30 @@ stored and not in the trash, and that haven't changed since they were uploaded. 
 system's trash and deleting for good. On iOS, removing a photo also removes it from iCloud Photos. On computers, files
 go to the trash.
 
+## Search by content
+
+Workers AI looks at the thumbnail of each photo, and at the still frame of each video, and lists what it sees in English
+words. The words are stored in D1 and searched together with names, tags and dates. Searching itself uses no AI.
+
+It is off until you set `CONTENT_SEARCH_PER_DAY` in `wrangler.jsonc` to the most photos the AI may look at per day, and
+run `npm run deploy`. New uploads become searchable within about five minutes. Photos that were already there follow,
+newest first and up to 5,760 a day, across as many days as the limit needs. Setting it back to 0 stops all AI use; photos
+that already have words can still be found.
+
+**Cost:** about $0.07 per 1,000 photos, and at most $0.19 per attempt if every photo used the largest image size and
+answer. That is [gemma-4-26b-a4b-it](https://developers.cloudflare.com/workers-ai/platform/pricing/) at $0.10 per million
+tokens in and $0.30 out (read on 2026-12-25), for about 450 tokens in and 80 out per photo; 1,250 and 200 at most. The
+first 10,000 neurons a day are free, on the free plan too, which is about 1,500 photos a day. Those token counts are
+estimates: try a limit of 20 first and compare with the Workers AI page of the Cloudflare dashboard.
+
+Each photo is looked at once. If that fails it is tried twice more, an hour and then a day later, and every attempt counts
+towards the limit. When the AI is unavailable for the whole account, photos wait without using up attempts. To retry the
+ones that were given up on:
+
+    npx wrangler d1 execute photos --remote --command "UPDATE photo_contents SET attempts = 0 WHERE words IS NULL"
+
+This covers everyone's library, so tell the people you invited. Local development and tests never call the AI.
+
 ## How it works
 
 The device does the heavy work (hashing, EXIF, HEIC decoding, thumbnails), so the Worker fits the free plan's
@@ -71,7 +96,8 @@ visible at commit, which checks that all three files are in R2. Files over 32 MB
 | `thumbs/<id>` | Up to 640 px |
 
 `src/worker/library.ts` owns all photo and album access and filters every query by user; `src/worker/auth.ts` owns
-passkeys, sessions and links; `src/worker/devices.ts` owns connected apps. Before upload, `app/web/ingest.ts` prepares
+passkeys, sessions and links; `src/worker/devices.ts` owns connected apps;
+`src/worker/contents.ts` has the AI describe photos. Before upload, `app/web/ingest.ts` prepares
 files in a browser and `app/ext/photoflare-native` does everywhere else.
 
 ## Memories

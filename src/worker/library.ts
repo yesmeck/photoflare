@@ -22,6 +22,7 @@ import {
   type Summary,
   type Variant,
 } from "../shared";
+import { contentWord, countWaiting, queuePhoto } from "./contents";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -143,8 +144,9 @@ function where(userId: string, filter: Filter): { sql: string; args: unknown[] }
   // instr rather than LIKE: D1 caps LIKE patterns at 50 bytes. Every word must match somewhere.
   for (const word of (filter.q ?? "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)) {
     parts.push(`(instr(lower(p.filename || ' ' || p.description || ' ' || coalesce(p.camera, '') || ' ' || p.taken_at), ?) > 0
-      OR EXISTS (SELECT 1 FROM photo_tags t WHERE t.photo_id = p.id AND instr(t.tag, ?) > 0))`);
-    args.push(word, word);
+      OR EXISTS (SELECT 1 FROM photo_tags t WHERE t.photo_id = p.id AND instr(t.tag, ?) > 0)
+      OR EXISTS (SELECT 1 FROM photo_contents c WHERE c.photo_id = p.id AND instr(c.words, ?) > 0))`);
+    args.push(word, word, ` ${contentWord(word)} `); // Whole words, or "car" would find every card.
   }
   return { sql: parts.join(" AND "), args };
 }
@@ -260,6 +262,7 @@ export async function setPlace(env: Env, userId: string, id: string, place: { la
 }
 
 export async function summary(env: Env, userId: string): Promise<Summary> {
+  const contentWaiting = await countWaiting(env, userId);
   const [totals, tags] = await env.DB.batch([
     env.DB.prepare(
       `SELECT count(*) FILTER (WHERE deleted_at IS NULL) AS photos,
@@ -275,7 +278,8 @@ export async function summary(env: Env, userId: string): Promise<Summary> {
     ).bind(userId),
   ]);
   return {
-    ...(totals!.results[0] as Omit<Summary, "tags">),
+    ...(totals!.results[0] as Omit<Summary, "tags" | "contentWaiting">),
+    contentWaiting,
     tags: tags!.results as Summary["tags"],
   };
 }
@@ -359,7 +363,7 @@ export async function commitPhoto(env: Env, row: PhotoRow): Promise<Photo | null
     env.BUCKET.head(objectKey(row, "thumb")),
   ]);
   if (!original || !preview || !thumb || original.size !== row.size) return null;
-  await env.DB.prepare("UPDATE photos SET status = 'ready' WHERE id = ?").bind(row.id).run();
+  await env.DB.batch([env.DB.prepare("UPDATE photos SET status = 'ready' WHERE id = ?").bind(row.id), queuePhoto(env, row)]);
   return getPhoto(env, row.user_id, row.id);
 }
 

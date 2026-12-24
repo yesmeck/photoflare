@@ -5,6 +5,7 @@ export default defineConfig(async () => ({
   test: { include: ["test/**/*.test.ts"] },
   plugins: [
     cloudflareTest({
+      remoteBindings: false, // Never the real, billed AI.
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
         bindings: {

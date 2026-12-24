@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "npm run build && npm run db:local && wrangler dev --port 5173",
+    "dev": "npm run build && npm run db:local && wrangler dev --local --port 5173",
     "build": "bash scripts/build-web.sh",
     "types": "wrangler types",
     "typecheck": "wrangler types && tsc -p tsconfig.json && tsc -p tsconfig.worker.json && (cd app && nsh check)",
