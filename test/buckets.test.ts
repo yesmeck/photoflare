@@ -95,15 +95,15 @@ describe("which buckets there are", () => {
 
 describe("a key that doesn't work", () => {
   it("is explained, without giving any of it away", async () => {
-    const { IMPORT_KEY_SECRET: secret, IMPORT_KEY_ID: id, IMPORT_ACCOUNT_ID: account } = KEY;
+    const { R2_IMPORT_SECRET_ACCESS_KEY: secret, R2_IMPORT_ACCESS_KEY_ID: id, R2_IMPORT_ACCOUNT_ID: account } = KEY;
     const logged = vi.spyOn(console, "error");
     const said = [
-      [await problem({ ...KEY, IMPORT_KEY_SECRET: "" }), "IMPORT_KEY_SECRET must be set too"],
-      [await problem({ IMPORT_KEY_ID: id }), "IMPORT_ACCOUNT_ID and IMPORT_KEY_SECRET must be set too"],
-      [await problem({ ...KEY, IMPORT_ACCOUNT_ID: "evil.example/" }), "isn’t an account ID"],
-      [await problem({ ...KEY, IMPORT_KEY_ID: "a\nb" }), "isn’t an Access Key ID"],
-      [await problem({ ...KEY, IMPORT_KEY_SECRET: "wrong" }), "R2 says: SignatureDoesNotMatch"],
-      [await problem({ ...KEY, IMPORT_KEY_ID: "f".repeat(32) }), "R2 says: InvalidAccessKeyId"],
+      [await problem({ ...KEY, R2_IMPORT_SECRET_ACCESS_KEY: "" }), "R2_IMPORT_SECRET_ACCESS_KEY must be set too"],
+      [await problem({ R2_IMPORT_ACCESS_KEY_ID: id }), "R2_IMPORT_ACCOUNT_ID and R2_IMPORT_SECRET_ACCESS_KEY must be set too"],
+      [await problem({ ...KEY, R2_IMPORT_ACCOUNT_ID: "evil.example/" }), "isn’t an account ID"],
+      [await problem({ ...KEY, R2_IMPORT_ACCESS_KEY_ID: "a\nb" }), "isn’t an Access Key ID"],
+      [await problem({ ...KEY, R2_IMPORT_SECRET_ACCESS_KEY: "wrong" }), "R2 says: SignatureDoesNotMatch"],
+      [await problem({ ...KEY, R2_IMPORT_ACCESS_KEY_ID: "f".repeat(32) }), "R2 says: InvalidAccessKeyId"],
     ];
     for (const [status, code, message] of [[403, "AccessDenied", "It needs the permission “Admin Read only”"], [401, "Unauthorized", "may have expired"], [503, "SlowDown", "can’t answer right now"]] as const) {
       r2.instead = () => new Response(`<Error><Code>${code}</Code><Message>${id} ${secret}</Message></Error>`, { status });
@@ -117,7 +117,7 @@ describe("a key that doesn't work", () => {
     for (const part of [secret, id, account]) expect(all).not.toContain(part);
     // Spaces and line breaks from pasting do no harm.
     vi.stubGlobal("fetch", (r2 = fakeR2(r2.buckets)).fetch);
-    expect(await problem({ IMPORT_ACCOUNT_ID: ` ${account}\n`, IMPORT_KEY_ID: `${id}\n`, IMPORT_KEY_SECRET: `${secret}\n` })).toBeNull();
+    expect(await problem({ R2_IMPORT_ACCOUNT_ID: ` ${account}\n`, R2_IMPORT_ACCESS_KEY_ID: `${id}\n`, R2_IMPORT_SECRET_ACCESS_KEY: `${secret}\n` })).toBeNull();
   });
 
   it("pauses an import with the reason, and blames no file", async () => {
@@ -282,6 +282,6 @@ describe("an import with a key", () => {
 it("has one place that signs, and none that writes", () => {
   const files = (import.meta as unknown as { glob: (pattern: string, options: object) => object }).glob("../src/worker/*.ts", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
   const using = (text: string) => Object.entries(files).filter(([, code]) => code.includes(text)).map(([name]) => name);
-  for (const text of ["aws4fetch", "IMPORT_KEY_SECRET", "cloudflarestorage"]) expect(using(text), text).toEqual(["../src/worker/s3.ts"]);
+  for (const text of ["aws4fetch", "R2_IMPORT_SECRET_ACCESS_KEY", "cloudflarestorage"]) expect(using(text), text).toEqual(["../src/worker/s3.ts"]);
   expect(files["../src/worker/s3.ts"]!.match(/new AwsV4Signer/g)).toHaveLength(1);
 });

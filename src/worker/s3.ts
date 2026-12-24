@@ -17,9 +17,9 @@ export interface Bucket {
 
 /** Set with `wrangler secret put`, so they are neither in the repository nor in the generated `Env`. */
 interface Secrets {
-  IMPORT_ACCOUNT_ID?: string;
-  IMPORT_KEY_ID?: string;
-  IMPORT_KEY_SECRET?: string;
+  R2_IMPORT_ACCOUNT_ID?: string;
+  R2_IMPORT_ACCESS_KEY_ID?: string;
+  R2_IMPORT_SECRET_ACCESS_KEY?: string;
 }
 export interface Key {
   account: string;
@@ -27,7 +27,7 @@ export interface Key {
   secret: string;
 }
 
-const NAMES = ["IMPORT_ACCOUNT_ID", "IMPORT_KEY_ID", "IMPORT_KEY_SECRET"] as const;
+const NAMES = ["R2_IMPORT_ACCOUNT_ID", "R2_IMPORT_ACCESS_KEY_ID", "R2_IMPORT_SECRET_ACCESS_KEY"] as const;
 
 /** Null when none is set up. Half a key is a mistake worth pointing out. */
 export function importKey(env: Env): Key | null {
@@ -36,9 +36,9 @@ export function importKey(env: Env): Key | null {
   if (!account && !id && !secret) return null;
   const missing = NAMES.filter((name) => !secrets[name]?.trim());
   if (missing.length) return refuse(`The import key isn’t complete: ${missing.join(" and ")} must be set too.`);
-  if (!/^[0-9a-f]{32}$/i.test(account)) return refuse("IMPORT_ACCOUNT_ID isn’t an account ID. It has 32 characters, 0–9 and a–f.");
+  if (!/^[0-9a-f]{32}$/i.test(account)) return refuse("R2_IMPORT_ACCOUNT_ID isn’t an account ID. It has 32 characters, 0–9 and a–f.");
   // Also keeps line breaks out of the header it goes into.
-  if (!/^[0-9a-z]{16,128}$/i.test(id)) return refuse("IMPORT_KEY_ID isn’t an Access Key ID.");
+  if (!/^[0-9a-z]{16,128}$/i.test(id)) return refuse("R2_IMPORT_ACCESS_KEY_ID isn’t an Access Key ID.");
   return { account: account.toLowerCase(), id, secret };
 }
 
