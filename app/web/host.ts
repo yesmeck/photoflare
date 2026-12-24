@@ -61,6 +61,8 @@ let busy = false;
 const functions = new Map<string, (args: never) => unknown>([
   ["page", () => ({ origin: location.origin, hover: !matchMedia("(pointer: coarse)").matches })],
   ["back", () => history.back()],
+  // Not `openUrl`: a new tab opened after a wait is blocked as a pop-up.
+  ["visit", (url: string) => location.assign(url)],
   ["passkey.signIn", signIn],
   ["passkey.add", (invite: { token: string; name: string } | null) => addPasskey(invite ?? undefined)],
   ["files.pick", pick],

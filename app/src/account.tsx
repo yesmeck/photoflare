@@ -5,8 +5,8 @@ import { INVITE_DAYS, type Device, type Passkey, type PendingInvite, type Person
 import { connection, send } from "./api";
 import { createResource } from "./feed";
 import { formatBytes, plural } from "./format";
-import { isWeb, page } from "./route";
-import { createAction } from "./signin";
+import { go, hostOf, isWeb, movePath, page } from "./route";
+import { createAction, useAddresses } from "./signin";
 import { askConfirm, askText, Button, ErrorText, Heading, Hint, showLink, TextButton } from "./ui";
 
 export const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
@@ -86,6 +86,7 @@ export function Account(props: { user: User; bottom: number; onUserChange: () =>
           }
         >
           <Passkeys version={version()} busy={busy()} act={act} />
+          <Addresses />
           <Devices version={version()} act={act} />
           <If when={props.user.isAdmin}><People version={version()} me={props.user.id} busy={busy()} act={act} /></If>
         </If>
@@ -131,6 +132,23 @@ function Passkeys(props: { version: number; busy: boolean; act: Act }) {
         )}
       </Each>
     </Section>
+  );
+}
+
+function Addresses() {
+  const { others } = useAddresses();
+  return (
+    <If when={others().length > 0}>
+      <Section title="Other addresses" hint="Your library also opens here. A passkey only works at the address where it was made, so add one for each address you use.">
+        <Each of={others()}>
+          {(a) => (
+            <Item title={hostOf(a())} note="Same account, same photos">
+              <TextButton label="Add a passkey there" onPress={() => go(movePath(a()))} />
+            </Item>
+          )}
+        </Each>
+      </Section>
+    </If>
   );
 }
 

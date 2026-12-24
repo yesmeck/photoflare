@@ -206,3 +206,5 @@ export interface PendingInvite {
 }
 
 export const INVITE_DAYS = 7;
+/** How long the link that takes someone to another address of the library works. */
+export const MOVE_MINUTES = 15;

@@ -11,7 +11,8 @@ import {
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
-import { INVITE_DAYS, type User } from "../shared";
+import { INVITE_DAYS, MOVE_MINUTES, type User } from "../shared";
+import { addresses, otherAddress, requireKnown } from "./addresses";
 
 const SESSION = "photos_session";
 const CHALLENGE = "photos_challenge";
@@ -27,7 +28,7 @@ export interface Session extends User {
 export type AppEnv = { Bindings: Env; Variables: { user: Session } };
 type Ctx = Context<AppEnv>;
 
-const fail = (status: 400 | 401 | 403 | 404, message: string): never => {
+const fail = (status: 400 | 401 | 403 | 404 | 409, message: string): never => {
   throw new HTTPException(status, { message });
 };
 
@@ -45,6 +46,7 @@ const cookieOptions = (c: Ctx) =>
 /** The site as the browser sees it. The cross-site check has already tied `Origin` to this host. */
 function relyingParty(c: Ctx): { origin: string; id: string } {
   const origin = c.req.header("origin") ?? new URL(c.req.url).origin;
+  requireKnown(c.env, origin);
   return { origin, id: new URL(origin).hostname };
 }
 
@@ -152,14 +154,25 @@ export async function finishLogin(c: Ctx, response: AuthenticationResponseJSON):
 // ---- One-time links ----
 
 /** With a `userId` the link adds a passkey to that account, otherwise it creates a new one. */
-export async function createInvite(env: Env, name: string, userId: string | null): Promise<string> {
-  const token = randomToken();
+export async function createInvite(
+  env: Env,
+  name: string,
+  userId: string | null,
   // Links into an existing account are handed over right away, so they live for a day rather than a week.
-  const days = userId ? 1 : INVITE_DAYS;
+  lifetime = (userId ? 1 : INVITE_DAYS) * DAY,
+): Promise<string> {
+  const token = randomToken();
   await env.DB.prepare("INSERT INTO invites (token_hash, user_id, name, expires_at) VALUES (?, ?, ?, ?)")
-    .bind(await hashToken(token), userId, name, Date.now() + days * DAY)
+    .bind(await hashToken(token), userId, name, Date.now() + lifetime)
     .run();
   return token;
+}
+
+/** Takes the signed-in person along to another address of this library, where they need a passkey of its own. */
+export async function moveTo(c: Ctx, to: string): Promise<string> {
+  const { id, name } = c.var.user;
+  const address = otherAddress(c.env, relyingParty(c).origin, to);
+  return `${address}/join/${await createInvite(c.env, name, id, MOVE_MINUTES * 60_000)}`;
 }
 
 interface Invite {
@@ -194,6 +207,11 @@ export async function registrationOptions(c: Ctx, by: { token: string; name: str
     name = by.user.name;
   } else {
     const invite = await findInvite(c.env, by.token);
+    // Otherwise a link someone was sent could quietly swap their library for the sender's.
+    const here = await getSession(c);
+    if (invite.user_id && here && here.id !== invite.user_id) {
+      return fail(409, `You’re signed in as ${here.name} here, and this link is for another account. Sign out first if it’s yours.`);
+    }
     userId = invite.user_id ?? crypto.randomUUID();
     name = invite.enrolled ? invite.name : by.name;
     inviteHash = invite.token_hash;
@@ -240,7 +258,8 @@ export async function finishRegistration(
 
   const { credential } = result.registrationInfo;
   const now = Date.now();
-  const passkey = [credential.id, userId, credential.publicKey, credential.counter, JSON.stringify(credential.transports ?? []), label, now];
+  const place = addresses(c.env).length > 1 ? `${label} at ${new URL(rp.origin).host}` : label;
+  const passkey = [credential.id, userId, credential.publicKey, credential.counter, JSON.stringify(credential.transports ?? []), place, now];
   const insert = "INSERT INTO passkeys (id, user_id, public_key, counter, transports, label, created_at) SELECT ?, ?, ?, ?, ?, ?, ?";
 
   if (!expected.invite_hash) {

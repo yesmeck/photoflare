@@ -4,7 +4,9 @@ import { Device } from "photoflare-native";
 
 import { request, send, setConnection, type Connection } from "./api";
 import icon from "../assets/icon.svg";
-import { go, route } from "./route";
+import { MOVE_MINUTES } from "../../src/shared";
+import { createResource } from "./feed";
+import { go, hostOf, movePath, movingTo, page, route } from "./route";
 import { Button, ErrorText, Field, Hint, TextButton, Title } from "./ui";
 
 const HOME = "https://photos.yesmeck.workers.dev";
@@ -41,8 +43,21 @@ export function Welcome(props: { title: string; children: JSX.Element }) {
   );
 }
 
+/** The other addresses this library opens at, and whether this is one of them too. */
+export function useAddresses() {
+  const all = createResource<string[]>(() => "/api/addresses", () => 0);
+  const others = () => (page().origin ? all()?.filter((a) => a !== page().origin) ?? [] : []);
+  return { others, listed: () => all()?.includes(page().origin) ?? false };
+}
+
 export function SignIn(props: { onDone: () => void }) {
   const { busy, error, run } = createAction();
+  const { others, listed } = useAddresses();
+  const to = movingTo();
+  // Someone in the middle of something finishes it over there: an album's invitation, or connecting an app.
+  const errand = () => /^\/(invited|connect)(\/|$)/.test(route().pathname);
+  const continueAt = (address: string) =>
+    address + (errand() ? route().pathname + route().search : listed() ? movePath(page().origin) : "/");
   return (
     <Welcome title="Photoflare">
       <Button
@@ -50,6 +65,19 @@ export function SignIn(props: { onDone: () => void }) {
         onPress={() => void run(async () => { await host.call("passkey.signIn", null, { timeout: 0 }); props.onDone(); })}
       />
       <ErrorText>{error()}</ErrorText>
+      <If when={to}><Hint>{`Sign in here first, with the passkey you already have. Then you can add one for ${hostOf(to!)}.`}</Hint></If>
+      <If when={!to && others().length > 0}>
+        <View class="gap-3 border-t border-border pt-4">
+          <Text class="text-[15px] font-semibold text-foreground">{listed() ? "Passkey not working here?" : "This library has another address"}</Text>
+          <Hint>{!listed() ? "You can’t sign in at this one." : `A passkey only works at the address where it was made, and this is ${hostOf(page().origin)}. If you made yours at another address, ${errand() ? "carry on there" : "continue there once to add one for here"}.`}</Hint>
+          <Each of={others()}>
+            {(a) => <Button label={`Continue at ${hostOf(a())}`} disabled={busy()} onPress={() => void host.call("visit", continueAt(a()))} />}
+          </Each>
+        </View>
+      </If>
+      <If when={!to && others().length === 0 && error()}>
+        <Hint>{`A passkey only works at the address where it was made, and this is ${hostOf(page().origin)}. If you used another address before, sign in there.`}</Hint>
+      </If>
       <Hint>New here, or lost your passkey? Ask the person who runs this library for a link.</Hint>
     </Welcome>
   );
@@ -94,6 +122,26 @@ export function Join(props: { token: string; onDone: () => void }) {
         </Welcome>
       </If>
     </>
+  );
+}
+
+/** Leaves for another address of this library with a one-time link, to add a passkey there. */
+export function Move(props: { to: string }) {
+  const { busy, error, run } = createAction();
+  const leave = () =>
+    void run(async () => {
+      const { url } = await send<{ url: string }>("POST", "/api/account/move", { to: props.to });
+      await host.call("visit", url);
+    });
+  return (
+    <Welcome title={`Use your library at ${hostOf(props.to)}?`}>
+      <Hint>{`You’ll add a passkey there, for the same account and photos. Your passkeys for ${hostOf(page().origin)} keep working. You have ${MOVE_MINUTES} minutes to finish.`}</Hint>
+      <View class="flex-row gap-2">
+        <Button label="Cancel" onPress={() => go("/", { replace: true })} />
+        <Button testID="move" primary disabled={busy()} label="Continue" onPress={leave} />
+      </View>
+      <ErrorText>{error()}</ErrorText>
+    </Welcome>
   );
 }
 

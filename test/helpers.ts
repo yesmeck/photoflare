@@ -1,8 +1,9 @@
-import { applyD1Migrations } from "cloudflare:test";
+import { applyD1Migrations, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { isoCBOR } from "@simplewebauthn/server/helpers";
 import { expect } from "vitest";
 import type { Page, Photo } from "../src/shared";
+import worker from "../src/worker/index";
 import { hashToken } from "../src/worker/auth";
 
 export const ORIGIN = "https://photos.test";
@@ -14,16 +15,25 @@ const base64url = (data: Uint8Array) =>
   btoa(String.fromCharCode(...data)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 const concat = (...parts: Uint8Array[]) => new Uint8Array(parts.flatMap((p) => [...p])) as Bytes;
 
-/** One browser: keeps its own cookies. */
+/** One browser at one address: keeps its own cookies. */
 export class Client {
   cookies = new Map<string, string>();
+  origin = ORIGIN;
+  /** Settings of the Worker that differ from wrangler.jsonc. */
+  vars: Record<string, string> | null = null;
+  static at(origin: string, vars: Record<string, string> | null) {
+    return Object.assign(new Client(), { origin, vars });
+  }
   constructor(readonly ip = `10.0.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`) {}
 
   async call(path: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers);
     headers.set("cookie", [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "));
     headers.set("cf-connecting-ip", this.ip);
-    const res = await exports.default.fetch(new Request(ORIGIN + path, { ...init, headers }));
+    const request = new Request(this.origin + path, { ...init, headers });
+    const context = createExecutionContext();
+    const res = this.vars ? await worker.fetch(request as never, { ...env, ...this.vars }, context) : await exports.default.fetch(request);
+    if (this.vars) await waitOnExecutionContext(context);
     for (const cookie of res.headers.getSetCookie()) {
       const [pair = ""] = cookie.split(";");
       const at = pair.indexOf("=");
@@ -73,7 +83,7 @@ export async function reset() {
   await env.DB.batch(
     ["album_invites", "album_members", "album_photos", "photo_tags", "albums", "photos", "sessions", "passkeys", "invites", "challenges", "devices", "device_codes"]
       .map((t) => env.DB.prepare(`DELETE FROM ${t}`))
-      .concat(env.DB.prepare("DELETE FROM users WHERE id <> 'owner'"), env.DB.prepare("UPDATE users SET name = 'Owner'")),
+      .concat(env.DB.prepare("DELETE FROM users WHERE id <> 'owner'"), env.DB.prepare("UPDATE users SET name = 'Owner', status = 'active'")),
   );
 }
 
@@ -104,11 +114,13 @@ export class Authenticator {
     );
   }
 
+  /** The hostname it was made for, which goes into everything it signs. */
+  rpId = "photos.test";
   private async authData(attested: Uint8Array = new Uint8Array()) {
     const flags = 0x01 | (this.userVerified ? 0x04 : 0) | (attested.length ? 0x40 : 0);
     const counter = new Uint8Array(4);
     new DataView(counter.buffer).setUint32(0, ++this.counter);
-    return concat(await sha256(bytes("photos.test")), new Uint8Array([flags]), counter, attested);
+    return concat(await sha256(bytes(this.rpId)), new Uint8Array([flags]), counter, attested);
   }
   private clientData = (type: string, challenge: string, origin: string) => bytes(JSON.stringify({ type, challenge, origin }));
   private wrap = (response: object) => ({
@@ -156,9 +168,9 @@ export class Authenticator {
     const res = await client.send("/api/auth/register/options", by);
     if (!res.ok) return res;
     const { challenge } = (await res.json()) as { challenge: string };
-    return client.send("/api/auth/register/verify", { response: await this.attest(challenge), label: "Test device" });
+    return client.send("/api/auth/register/verify", { response: await this.attest(challenge, client.origin), label: "Test device" });
   }
-  async login(client: Client, origin = ORIGIN) {
+  async login(client: Client, origin = client.origin) {
     const { challenge } = (await (await client.send("/api/auth/login/options")).json()) as { challenge: string };
     return client.send("/api/auth/login/verify", { response: await this.assert(challenge, origin) });
   }
