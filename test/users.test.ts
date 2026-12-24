@@ -40,7 +40,7 @@ describe("libraries are private", () => {
     for (const query of [`album=${album.id}`, "tag=secret", "q=mine"]) expect((await bob.list(query)).photos).toEqual([]);
     expect(await bob.json("/api/albums")).toEqual([]);
     expect(await bob.json("/api/months")).toEqual([]);
-    expect(await bob.json<Summary>("/api/summary")).toEqual({ photos: 0, favorites: 0, videos: 0, trash: 0, bytes: 0, tags: [] });
+    expect(await bob.json<Summary>("/api/summary")).toEqual({ photos: 0, favorites: 0, videos: 0, trash: 0, bytes: 0, tags: [], contentWaiting: null });
     for (const path of [`/api/photos/${photo.id}`, `/media/${photo.id}/thumb`, `/media/${photo.id}/original`]) {
       expect((await bob.call(path)).status, path).toBe(404);
     }

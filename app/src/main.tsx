@@ -212,6 +212,9 @@ function Tabs(props: { lib: Library }) {
   );
 }
 
+/** Whether photos are also found by what is in them. */
+const byContent = (lib: Library) => typeof lib.summary()?.contentWaiting === "number";
+
 function Toolbar(props: { lib: Library; uploads: Uploads }) {
   const { q, hasPhotos, view, user } = props.lib;
   const text = signal(q());
@@ -235,7 +238,7 @@ function Toolbar(props: { lib: Library; uploads: Uploads }) {
         <Input
           testID="search"
           accessibilityLabel="Search"
-          placeholder={isWide() ? "Search names, tags, cameras, dates" : "Search"}
+          placeholder={!isWide() ? "Search" : byContent(props.lib) ? "Search what’s in photos, names, tags, dates" : "Search names, tags, cameras, dates"}
           value={text()}
           onChange={(e) => { text.set(e.value); clearTimeout(timer); timer = setTimeout(search, 300); }}
           onSubmit={search}
@@ -295,6 +298,9 @@ function PageHead(props: { lib: Library; title: string }) {
       <If when={lib.view().kind === "trash" && lib.feed.photos().length > 0}>
         <Hint>{`Items are deleted for good ${TRASH_DAYS} days after you trash them.`}</Hint>
       </If>
+      <If when={lib.q() && lib.summary()?.contentWaiting}>
+        <Hint>{`${plural(lib.summary()!.contentWaiting!, "item")} can’t be found by content yet. The newest are looked at first.`}</Hint>
+      </If>
       <If when={lib.before()}>
         <View class="flex-row flex-wrap items-center gap-2">
           <Hint>{`Starting from ${formatMonth(prevMonth(lib.before()!))}.`}</Hint>
@@ -319,7 +325,7 @@ async function shareAlbum(lib: Library, album: Album) {
 
 function NoPhotos(props: { lib: Library }) {
   const { feed, q, view, refresh } = props.lib;
-  const text = () => (q() ? [`Nothing matches “${q()}”`, "Search looks at file names, descriptions, tags, cameras and dates like 2024-05."] : EMPTY_TEXT[view().kind]!);
+  const text = () => (q() ? [`Nothing matches “${q()}”`, `Search looks at ${byContent(props.lib) ? "what’s in your photos (in English), " : ""}file names, descriptions, tags, cameras and dates like 2024-05.`] : EMPTY_TEXT[view().kind]!);
   return (
     <>
       <If when={feed.error()}>

@@ -75,6 +75,8 @@ export interface Summary {
   trash: number;
   bytes: number;
   tags: { tag: string; count: number }[];
+  /** Photos that can't be found by what is in them yet; null while that is switched off. */
+  contentWaiting: number | null;
 }
 
 export type BulkAction =

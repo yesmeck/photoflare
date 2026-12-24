@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { PART_SIZE, VARIANTS, type Variant } from "../shared";
 import * as auth from "./auth";
+import * as contents from "./contents";
 import * as devices from "./devices";
 import * as library from "./library";
 import { serveMedia } from "./media";
@@ -367,8 +368,14 @@ app.delete("/api/people/:id", async (c) => {
 
 export default {
   fetch: app.fetch,
-  async scheduled(_controller, env) {
+  async scheduled({ cron }, env) {
+    if (cron === contents.CONTENT_CRON) {
+      const { described, failed } = await contents.describePhotos(env);
+      if (described + failed > 0) console.log(JSON.stringify({ message: "photos described", described, failed }));
+      return;
+    }
     const purged = await library.purge(env);
     console.log(JSON.stringify({ message: "purge finished", purged }));
+    await contents.queueMissing(env);
   },
 } satisfies ExportedHandler<Env>;

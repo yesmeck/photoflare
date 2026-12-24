@@ -28,6 +28,9 @@ it("moves an existing library to the admin without losing anything", async () =>
   expect(after.map((rows) => rows.map(({ user_id: _, ...row }) => row))).toEqual(before);
   expect((await env.DB.prepare("PRAGMA foreign_key_check").all()).results).toEqual([]);
 
+  expect((await env.DB.prepare("SELECT photo_id FROM photo_contents WHERE words IS NULL ORDER BY photo_id").all()).results)
+    .toEqual([{ photo_id: "p1" }, { photo_id: "p2" }, { photo_id: "p3" }]);
+
   // The rebuilt foreign keys still cascade.
   await env.DB.prepare("DELETE FROM photos WHERE id = 'p1'").run();
   expect((await read()).map((rows) => rows.length)).toEqual([2, 1, 1, 1]);

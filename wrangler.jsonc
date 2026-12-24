@@ -22,6 +22,10 @@
   "ratelimits": [
     { "name": "LOGIN_LIMIT", "namespace_id": "7401", "simple": { "limit": 10, "period": 60 } }
   ],
-  // Daily: empty 30-day-old trash and abandoned uploads
-  "triggers": { "crons": ["17 3 * * *"] }
+  // Search by what is in a photo. A paid Cloudflare service, see "Search by content" in the README.
+  "ai": { "binding": "AI" },
+  // The most photos the AI may look at per day. 0 is off.
+  "vars": { "CONTENT_SEARCH_PER_DAY": 0 },
+  // Daily: empty 30-day-old trash and abandoned uploads. Every five minutes: look at new photos, if that is on.
+  "triggers": { "crons": ["17 3 * * *", "*/5 * * * *"] }
 }
