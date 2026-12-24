@@ -8,11 +8,11 @@ import { localDate, plural } from "./format";
 import { back, canGoBack, go, route, withQuery } from "./route";
 import { askChoice, askConfirm, askText, toast } from "./ui";
 
-export type View = { kind: "all" | "favorites" | "videos" | "trash" | "albums" | "account" | "backup" | "memories" | "map" | "similar" } | { kind: "album" | "people" | "tag" | "place"; value: string };
+export type View = { kind: "all" | "favorites" | "videos" | "trash" | "albums" | "account" | "backup" | "memories" | "map" | "similar" | "import" } | { kind: "album" | "people" | "tag" | "place"; value: string };
 
 export function parseView(path: string): View {
   const [, first, second, third] = path.split("/");
-  if (first === "favorites" || first === "videos" || first === "trash" || first === "account" || first === "backup" || first === "memories" || first === "similar") return { kind: first };
+  if (first === "favorites" || first === "videos" || first === "trash" || first === "account" || first === "backup" || first === "memories" || first === "similar" || first === "import") return { kind: first };
   if (first === "albums") return second ? { kind: third === "people" ? "people" : "album", value: second } : { kind: "albums" };
   if (first === "map") return second ? { kind: "place", value: decodeURIComponent(second) } : { kind: "map" };
   if (first === "tags" && second) return { kind: "tag", value: decodeURIComponent(second) };
@@ -40,7 +40,7 @@ export function createLibrary(user: User) {
   const q = computed(() => route().searchParams.get("q") ?? "");
   const before = computed(() => route().searchParams.get("before"));
   const openId = computed(() => route().searchParams.get("photo"));
-  const hasPhotos = computed(() => !["albums", "people", "account", "backup", "map", "similar"].includes(view().kind));
+  const hasPhotos = computed(() => !["albums", "people", "account", "backup", "map", "similar", "import"].includes(view().kind));
   const today = signal(localDate());
   effect(() => {
     // The app may stay open past midnight, or sleep through it.

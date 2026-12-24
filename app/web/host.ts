@@ -1,4 +1,9 @@
 /** What the app asks of the browser it runs in: passkeys, and reading the files people hand it. */
+import type { SourceType } from "../../src/shared";
+import { bring, supports } from "./bring";
+import { send } from "./http";
+import { createImporter, type Issue, type State } from "./importer";
+import { importStore } from "./import-store";
 import { ACCEPT, filesFromDrop, ingest, lookAt, mimeOf, readPlace } from "./ingest";
 import { addPasskey, signIn } from "./passkey";
 
@@ -58,6 +63,20 @@ function download(url: string) {
 
 let busy = false;
 
+let importChanged = (_state: State) => {};
+const importer = createImporter({
+  store: importStore,
+  send,
+  supports,
+  bring,
+  alone: (run) =>
+    navigator.locks.request("photoflare-import", { ifAvailable: true }, async (lock) => {
+      if (lock) await run();
+      return lock !== null;
+    }),
+  changed: (state) => importChanged(state),
+});
+
 const functions = new Map<string, (args: never) => unknown>([
   ["page", () => ({ origin: location.origin, hover: !matchMedia("(pointer: coarse)").matches })],
   ["back", () => history.back()],
@@ -70,6 +89,13 @@ const functions = new Map<string, (args: never) => unknown>([
   ["files.fingerprint", lookAt],
   ["download", download],
   ["place.read", readPlace],
+  ["import.state", importer.state],
+  ["import.check", ({ source, folders }: { source: SourceType; folders: string[] }) => importer.check(source, folders)],
+  ["import.start", ({ albums }: { albums: boolean }) => importer.start(albums)],
+  ["import.continue", importer.carryOn],
+  ["import.retry", importer.retry],
+  ["import.stop", importer.stop],
+  ["import.issues", ({ kind, after }: { kind: Issue["kind"]; after: string }) => importer.issues(kind, after)],
   ["busy", (on: boolean) => void (busy = on)],
 ]);
 
@@ -91,7 +117,8 @@ function retryFailedStart() {
 
 function followPage(player: Player) {
   retryFailedStart();
-  addEventListener("beforeunload", (e) => busy && e.preventDefault());
+  addEventListener("beforeunload", (e) => (busy || importer.busy()) && e.preventDefault());
+  importChanged = (state) => player.hostEvent("import.change", state);
   let depth = 0;
   const over = (on: boolean) => player.hostEvent("files.drag", on);
   const carriesFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false;

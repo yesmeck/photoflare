@@ -1,0 +1,319 @@
+// Bringing photos in from another place. The page's own code does the work (web/importer.ts), so it goes on while
+// someone looks at other pages; this is where it is set up and followed.
+import { effect, host, openUrl, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
+import { Button as Press, Progress, Switch } from "nsh/base";
+
+import type { SourceInfo, SourcePage } from "../../src/shared";
+import type { Issue, State } from "../web/importer";
+import { pageOrigin } from "./account";
+import { send } from "./api";
+import { formatBytes, plural } from "./format";
+import { isWeb } from "./route";
+import { askConfirm, Button, Empty, ErrorText, Heading, Hint, Icon, TextButton } from "./ui";
+
+const state = signal<State>(null);
+let onEnd = () => {};
+if (isWeb) {
+  host.on("import.change", (next) => {
+    const wasRunning = untracked(state)?.phase === "running";
+    state.set(next as unknown as State);
+    if (wasRunning && untracked(state)?.phase !== "running") onEnd();
+  });
+}
+
+const Card = (props: { children: JSX.Element }) => <View class="gap-3 rounded-xl bg-card p-4">{props.children}</View>;
+const nameOf = (folder: string) => folder.split("/").at(-2) || folder;
+
+export function Import(props: { admin: boolean; bottom: number; onImported: () => void }) {
+  const sources = signal<SourceInfo[] | null>(null);
+  const error = signal("");
+  /** Choosing folders although there is an earlier import. */
+  const again = signal(false);
+  onEnd = props.onImported;
+
+  const attempt = async (run: () => Promise<unknown>) => {
+    error.set("");
+    try {
+      await run();
+    } catch (err) {
+      error.set((err as Error).message);
+    }
+  };
+  const call = (name: string, args: unknown = null) => attempt(() => host.call(`import.${name}`, args as never, { timeout: 0 }));
+
+  if (isWeb && props.admin) {
+    void attempt(async () => {
+      sources.set((await send<{ sources: SourceInfo[] }>("GET", "/api/import")).sources);
+      state.set((await host.call("import.state")) as unknown as State);
+    });
+  }
+  const choosing = () => again() || !state();
+  return (
+    <Scroll class="-mr-4 flex-1" testID="import-page">
+      <View class="max-w-[736px] gap-3 pr-4 pt-2" style={{ paddingBottom: props.bottom }}>
+        <ErrorText>{error()}</ErrorText>
+        <If when={!props.admin}><Empty title="Only the admin can import" body="Ask the person who runs this library." /></If>
+        <If when={props.admin && !isWeb}>
+          <Card>
+            <Hint>Importing works in a browser on a computer or phone.</Hint>
+            <View class="flex-row"><Button icon="open" label="Open in browser" onPress={() => void openUrl(`${pageOrigin()}/import`)} /></View>
+          </Card>
+        </If>
+        <If when={sources()?.length === 0}>
+          <Empty title="Nothing to import from yet" body="Connect the storage bucket that has your photos first. The README says how, under Importing." />
+        </If>
+        <If when={(sources()?.length ?? 0) > 0}>
+          <If when={choosing()}>
+            <Choose
+              sources={sources()!}
+              onError={(message) => error.set(message)}
+              onCheck={(source, folders) => { again.set(false); void call("check", { source, folders }); }}
+              onCancel={state() ? () => again.set(false) : undefined}
+            />
+          </If>
+          <If when={!choosing()}>
+            <Status state={state()!} call={call} onAgain={() => again.set(true)} />
+            <Each of={["failed", "skipped", "date"] as const}>
+              {(kind) => <Issues kind={kind()} count={state()?.counts[kind()] ?? 0} />}
+            </Each>
+          </If>
+        </If>
+      </View>
+    </Scroll>
+  );
+}
+
+function Tick(props: { on: boolean; label: string; disabled?: boolean; onPress: () => void }) {
+  return (
+    <Press
+      role="checkbox"
+      accessibilityLabel={props.label}
+      accessibilityState={{ checked: props.on }}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      class="h-11 w-11 items-center justify-center rounded-lg disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      <View class={`h-6 w-6 items-center justify-center rounded-md border ${props.on ? "border-primary bg-primary" : "border-muted-foreground"}`}>
+        <If when={props.on}><Icon name="check" size={16} tone="primary-foreground" /></If>
+      </View>
+    </Press>
+  );
+}
+
+function Choose(props: { sources: SourceInfo[]; onError: (message: string) => void; onCheck: (source: string, folders: string[]) => void; onCancel?: () => void }) {
+  const source = signal<string>(props.sources[0]!.type);
+  const folder = signal("");
+  const chosen = signal<ReadonlySet<string>>(new Set());
+  const folders = signal<string[]>([]);
+  const files = signal(0);
+  const next = signal<string | null>(null);
+  const loading = signal(false);
+  let asked = 0;
+
+  const load = async (more = false) => {
+    const mine = ++asked;
+    loading.set(true);
+    if (!more) {
+      folders.set([]);
+      files.set(0);
+    }
+    try {
+      const query = new URLSearchParams({ folder: folder(), ...(more ? { next: next()! } : {}) });
+      const page = await send<SourcePage>("GET", `/api/import/${source()}/files?${query}`);
+      if (mine !== asked) return;
+      folders.set([...folders(), ...page.folders]);
+      files.set(files() + page.files.length);
+      next.set(page.next);
+    } catch (err) {
+      if (mine === asked) props.onError((err as Error).message);
+    } finally {
+      if (mine === asked) loading.set(false);
+    }
+  };
+  effect(() => {
+    source();
+    folder();
+    untracked(() => void load());
+  });
+
+  const covered = (path: string) => [...chosen()].some((other) => other !== path && path.startsWith(other));
+  const toggle = (path: string) => {
+    const set = new Set(chosen());
+    if (!set.delete(path)) {
+      for (const other of set) if (other.startsWith(path)) set.delete(other);
+      set.add(path);
+    }
+    chosen.set(set);
+  };
+  const row = (path: string, label: string, open: boolean) => (
+    <View class="flex-row items-center border-b border-border">
+      <Tick on={chosen().has(path) || covered(path)} disabled={covered(path)} label={`Import ${label}`} onPress={() => toggle(path)} />
+      <Press
+        accessibilityLabel={open ? `Open ${label}` : label}
+        disabled={!open && covered(path)}
+        onPress={() => (open ? folder.set(path) : toggle(path))}
+        class="min-h-12 min-w-0 flex-1 flex-row items-center gap-2 px-1 active:opacity-70"
+      >
+        <Text class="min-w-0 flex-1 text-[15px] text-card-foreground" style={{ numberOfLines: 1 }}>{label}</Text>
+        <If when={open}><Icon name="right" size={16} tone="muted-foreground" /></If>
+      </Press>
+    </View>
+  );
+  const list = () => [...chosen()].sort().map((path) => path.replace(/\/$/, "") || "Everything");
+  return (
+    <>
+      <Card>
+        <Heading>Where from</Heading>
+        <Each of={props.sources} key={(s) => s.type}>
+          {(s) => (
+            <Press
+              role="radio"
+              accessibilityLabel={s().name}
+              accessibilityState={{ checked: source() === s().type }}
+              onPress={() => { chosen.set(new Set()); folder.set(""); source.set(s().type); }}
+              class={`min-h-12 flex-row items-center gap-3 rounded-lg border px-3 ${source() === s().type ? "border-primary" : "border-border"}`}
+            >
+              <Text class="flex-1 text-[15px] font-semibold text-card-foreground">{s().name}</Text>
+              <If when={source() === s().type}><Icon name="check" tone="primary" /></If>
+            </Press>
+          )}
+        </Each>
+        <Hint>Files are only copied. Nothing there is changed or deleted.</Hint>
+      </Card>
+      <Card>
+        <Heading>What to import</Heading>
+        <If when={folder()}>
+          <View class="flex-row items-center gap-2">
+            <TextButton label="Up" onPress={() => folder.set(folder().replace(/[^/]*\/$/, ""))} />
+            <Text class="min-w-0 flex-1 text-[15px] text-muted-foreground" style={{ numberOfLines: 1 }}>{folder().slice(0, -1)}</Text>
+          </View>
+        </If>
+        <View>
+          <Each of={[folder()]} key={(path) => path}>
+            {(path) => row(path(), path() ? `Everything in ${nameOf(path())}` : "Everything", false)}
+          </Each>
+          <Each of={folders()} key={(path) => path}>{(path) => row(path(), nameOf(path()), true)}</Each>
+        </View>
+        <If when={loading()}><Hint>Looking…</Hint></If>
+        <If when={!loading() && files() > 0}><Hint>{`${files().toLocaleString()}${next() ? "+" : ""} ${files() === 1 ? "file" : "files"} directly in here`}</Hint></If>
+        <If when={!loading() && !files() && !folders().length}><Hint>There is nothing in here.</Hint></If>
+        <If when={!loading() && next()}><View class="flex-row"><TextButton label="Show more" onPress={() => void load(true)} /></View></If>
+        <If when={chosen().size > 0}>
+          <Text testID="chosen" class="text-[15px] text-card-foreground">{`Chosen: ${list().slice(0, 5).join(", ")}${list().length > 5 ? ` and ${list().length - 5} more` : ""}`}</Text>
+        </If>
+        <View class="flex-row flex-wrap gap-2">
+          <Button testID="check" primary label="Continue" disabled={!chosen().size} onPress={() => props.onCheck(source(), [...chosen()])} />
+          <If when={props.onCancel}><Button label="Cancel" onPress={() => props.onCancel!()} /></If>
+        </View>
+      </Card>
+    </>
+  );
+}
+
+function Status(props: { state: NonNullable<State>; call: (name: string, args?: unknown) => Promise<void>; onAgain: () => void }) {
+  const now = () => props.state;
+  const albums = signal(true);
+  const all = () => now().total.files + now().total.unsupported;
+  const seen = () => Math.min(all(), now().added + now().known + now().counts.skipped + now().counts.failed);
+  const found = () => `${plural(now().total.files, "photo or video", "photos and videos")}, ${formatBytes(now().total.bytes)}`;
+  const title = () => {
+    switch (now().phase) {
+      case "checking": return "Counting…";
+      case "ready": return "Ready to import";
+      case "running": return now().round > 0 ? "Trying again" : `Importing ${Math.min(seen() + 1, all()).toLocaleString()} of ${all().toLocaleString()}`;
+      case "paused": return "Paused";
+      case "done": return "Import finished";
+    }
+  };
+  const startOver = async () => {
+    if (now().phase === "paused" && !(await askConfirm({ title: "Choose folders again?", body: "What was imported stays in your library. Once you continue with other folders, this import can’t be carried on.", confirm: "Choose again" }))) return;
+    props.onAgain();
+  };
+  return (
+    <Card>
+      <Text testID="import-status" role="header" accessibilityLiveRegion="polite" class="text-lg font-semibold text-card-foreground">{title()}</Text>
+      <If when={now().phase === "checking" || now().phase === "ready"}>
+        <Text testID="import-total" class="text-[15px] text-card-foreground">{found()}</Text>
+        <If when={now().total.unsupported > 0}>
+          <Hint>{`${plural(now().total.unsupported, "other file")} can’t be imported. They’ll be listed here.`}</Hint>
+        </If>
+      </If>
+      <If when={now().phase === "ready"}>
+        <Switch
+          accessibilityLabel="Make an album of each folder"
+          checked={albums()}
+          onChange={(e) => albums.set(e.checked)}
+          class="min-h-11 flex-row-reverse items-center justify-between gap-3"
+          trackClass="h-7 w-12 rounded-full bg-muted p-0.5 checked:bg-primary"
+          thumbClass="h-6 w-6 rounded-full bg-white shadow checked:translate-x-5"
+        >
+          <Text class="flex-1 text-[15px] text-card-foreground">Make an album of each folder</Text>
+        </Switch>
+        <Hint>{`This stores a second copy, so it takes about ${formatBytes(now().total.bytes)} more storage, plus smaller previews.`}</Hint>
+        <Hint>Photos whose file doesn’t say when they were taken get the date the file was last changed, or else the day it was put into the source. Those dates may be wrong, so they’ll be listed here.</Hint>
+        <Hint>Cloudflare’s free plan allows 100,000 requests and 100,000 database writes a day, which is roughly 5,000 photos. If a limit is reached the import pauses, your library is unavailable until 00:00 UTC, and you can continue after that. The paid plan has no daily limits.</Hint>
+      </If>
+      <If when={now().phase === "running" || now().phase === "paused"}>
+        <Progress value={all() ? (seen() / all()) * 100 : 0} accessibilityLabel="Importing" trackClass="h-1.5 overflow-hidden rounded-full bg-muted" indicatorClass="h-1.5 rounded-full bg-primary" />
+      </If>
+      <If when={["running", "paused", "done"].includes(now().phase)}>
+        <Text testID="import-counts" class="text-[15px] text-card-foreground">
+          {[`${plural(now().added, "item")} added`, `${now().known.toLocaleString()} already in your library`, `${now().counts.skipped.toLocaleString()} skipped`, `${now().counts.failed.toLocaleString()} failed`].join(", ")}
+        </Text>
+      </If>
+      <If when={now().phase === "paused" && now().note}><ErrorText>{now().note}</ErrorText></If>
+      <If when={now().phase === "running"}><Hint>Keep this tab open. If it closes, come back here in this browser and continue.</Hint></If>
+      <View class="flex-row flex-wrap gap-2">
+        <If when={now().phase === "ready"}>
+          <Button testID="import-start" primary label="Start import" disabled={!all()} onPress={() => void props.call("start", { albums: albums() })} />
+        </If>
+        <If when={now().phase === "paused"}>
+          <Button testID="import-continue" primary label="Continue" onPress={() => void props.call("continue")} />
+        </If>
+        <If when={now().phase === "done" && now().counts.failed > 0}>
+          <Button testID="import-retry" primary label="Try the failed ones again" onPress={() => void props.call("retry")} />
+        </If>
+        <If
+          when={now().phase === "running" || now().phase === "checking"}
+          else={<Button label={now().phase === "done" ? "Import more" : "Choose other folders"} onPress={() => void startOver()} />}
+        >
+          <Button testID="import-stop" label={now().phase === "checking" ? "Cancel" : "Stop"} onPress={() => void props.call("stop")} />
+        </If>
+      </View>
+    </Card>
+  );
+}
+
+const TITLES: Record<Issue["kind"], string> = { failed: "Failed", skipped: "Skipped", date: "Dates to check" };
+
+function Issues(props: { kind: Issue["kind"]; count: number }) {
+  const list = signal<Issue[]>([]);
+  let asked = 0;
+  const load = async (after: string) => {
+    const mine = ++asked;
+    const more = (await host.call("import.issues", { kind: props.kind, after })) as unknown as Issue[];
+    if (mine === asked) list.set(after ? [...list(), ...more] : more);
+  };
+  // Not at every file: a long list would jump about while someone reads it.
+  effect(() => {
+    if (props.count <= untracked(list).length || untracked(list).length < 50) untracked(() => void load(""));
+  });
+  return (
+    <If when={props.count > 0}>
+      <Card>
+        <Heading>{`${TITLES[props.kind]} (${props.count.toLocaleString()})`}</Heading>
+        <Each of={list()} key={(issue) => issue.key}>
+          {(issue) => (
+            <View class="border-b border-border pb-2">
+              <Text class="text-[15px] text-card-foreground">{issue().path}</Text>
+              <Text class="text-[13px] text-muted-foreground">{issue().reason}</Text>
+            </View>
+          )}
+        </Each>
+        <If when={list().length > 0 && list().length < props.count}>
+          <View class="flex-row"><TextButton label="Show more" onPress={() => void load(list().at(-1)!.key)} /></View>
+        </If>
+      </Card>
+    </If>
+  );
+}

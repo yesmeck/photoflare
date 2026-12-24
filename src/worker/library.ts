@@ -388,6 +388,15 @@ export async function reservePhoto(
   return { id: row.id, duplicate: row.status === "ready", trashed: row.deleted_at !== null };
 }
 
+export async function listTwins(env: Env, userId: string, size: number): Promise<{ id: string; trashed: boolean }[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT id, deleted_at FROM photos WHERE user_id = ? AND size = ? AND status = 'ready' AND hash NOT LIKE 'p:%' LIMIT 5`,
+  )
+    .bind(userId, Number.isFinite(size) ? size : 0)
+    .all<Pick<PhotoRow, "id" | "deleted_at">>();
+  return results.map((row) => ({ id: row.id, trashed: row.deleted_at !== null }));
+}
+
 /**
  * The ones among `hashes` whose original is in storage, whole, and not in the trash. Asks the bucket itself, because
  * an app deletes its own copy on the strength of this answer.

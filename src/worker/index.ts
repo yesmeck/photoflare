@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { PART_SIZE, VARIANTS, type Album, type Variant } from "../shared";
+import { DAILY_LIMIT, PART_SIZE, VARIANTS, type Album, type Variant } from "../shared";
 import { addresses } from "./addresses";
 import * as auth from "./auth";
 import * as contents from "./contents";
@@ -10,6 +10,7 @@ import * as library from "./library";
 import { serveMedia } from "./media";
 import * as people from "./people";
 import * as similar from "./similar";
+import * as sources from "./sources";
 import { mapSettings, serveTile } from "./tiles";
 import * as validate from "./validate";
 
@@ -40,6 +41,10 @@ const variantOf = (value: string): Variant =>
 
 app.onError((err, c) => {
   if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+  // Only the free plan has this one; it says so in the message.
+  if (/exceeded D1's free tier daily/i.test(err.message)) {
+    return c.json({ error: "The free plan’s daily database limit is used up. It starts again at 00:00 UTC.", code: DAILY_LIMIT }, 503);
+  }
   console.error(JSON.stringify({ message: "request failed", path: c.req.path, error: err.message, stack: err.stack }));
   return c.json({ error: "Something went wrong on the server" }, 500);
 });
@@ -321,6 +326,34 @@ app.patch("/api/similar/:id", async (c) => {
   const b = validate.object(await c.req.json());
   await similar.keepGroup(c.env, c.var.user.id, c.req.param("id"), b.kept === true);
   return c.json({ ok: true });
+});
+
+// ---- Importing: the browser reads each file to prepare it, the Worker copies the original into the reserved row ----
+
+app.use("/api/import/*", async (c, next) => {
+  if (!c.var.user.isAdmin) throw new HTTPException(403, { message: "Only the admin can import" });
+  await next();
+});
+
+app.get("/api/import", (c) => c.json({ sources: sources.listSources(c.env) }));
+
+/** Finished files of exactly this size that were uploaded with a full hash, which a large import can't compare with. */
+app.get("/api/import/twins", async (c) => c.json(await library.listTwins(c.env, c.var.user.id, Number(c.req.query("size")))));
+
+app.get("/api/import/:source/files", async (c) => {
+  const source = sources.openSource(c.env, c.req.param("source"));
+  return c.json(await source.list({ folder: c.req.query("folder") ?? "", deep: c.req.query("deep") === "1", next: c.req.query("next") }));
+});
+
+app.get("/api/import/:source/info", async (c) =>
+  c.json((await sources.openSource(c.env, c.req.param("source")).find(c.req.query("id") ?? "")) ?? notFound()));
+
+app.get("/api/import/:source/file", (c) => sources.serveFile(sources.openSource(c.env, c.req.param("source")), c.req.raw));
+
+app.post("/api/import/:source/copy/:id", async (c) => {
+  const source = sources.openSource(c.env, c.req.param("source"));
+  const row = await uploading(c);
+  return c.json(await sources.copyOriginal(c.env, source, row, validate.copyRequest(await c.req.json())));
 });
 
 // ---- Albums ----

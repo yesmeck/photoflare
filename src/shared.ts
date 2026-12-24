@@ -231,3 +231,40 @@ export interface PendingInvite {
 export const INVITE_DAYS = 7;
 /** How long the link that takes someone to another address of the library works. */
 export const MOVE_MINUTES = 15;
+
+// ---- Importing from somewhere else ----
+
+/** Where files can be imported from. Each one is implemented in src/worker/sources.ts. */
+export type SourceType = "r2";
+
+export interface SourceInfo {
+  type: SourceType;
+  name: string;
+}
+
+export interface SourceFile {
+  /** Stays the same for as long as the source has the file. */
+  id: string;
+  /** Changes whenever the contents do. */
+  version: string;
+  /** Folders and name, separated by "/". */
+  path: string;
+  size: number;
+  /** Unix ms: when the file last changed, or if the source doesn't know, when it was put there. */
+  modified: number;
+  /** Whether `modified` is the file's own time rather than when it was put there. */
+  ownTime: boolean;
+  /** The type the source has on record, which may be wrong or empty. */
+  type: string;
+}
+
+export interface SourcePage {
+  /** Paths ending in "/"; only when looking at a single folder. */
+  folders: string[];
+  files: SourceFile[];
+  /** Where to go on, today or in a week; null at the end. */
+  next: string | null;
+}
+
+/** In the error of a request that was refused because the free plan's daily allowance is used up. */
+export const DAILY_LIMIT = "daily-limit";
