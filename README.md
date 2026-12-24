@@ -23,7 +23,7 @@ One app for phones, tablets, computers and the web, from one codebase in `app/`,
 | `npm run dev` | Builds and serves it on http://localhost:5173. Sign in with `npm run admin-link -- --local` |
 | `npm test` / `npm run typecheck` | API tests in the Workers runtime / types |
 | `cd app && nsh package --target android` | An APK. Also `linux`, `macos`, `windows` and `ios` |
-| `cd app/ext/photoflare-native && cargo test` | Tests of the code that reads photos on a device |
+| `cd app && nsh test` | Tests of what may be removed from a device, and of the code that reads its photos |
 
 Building needs [NSH 0.9](https://nsh.dev) and the Rust toolchain named in `app/ext/photoflare-native/rust-toolchain.toml`.
 

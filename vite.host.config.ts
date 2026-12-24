@@ -6,6 +6,7 @@ import { defineConfig } from "vite";
  */
 export default defineConfig(({ mode }) => ({
   publicDir: false,
+  define: { global: "globalThis" },
   build: {
     target: "es2023", outDir: "app/web", emptyOutDir: false, chunkSizeWarningLimit: 4000,
     lib: { entry: `app/web/${mode}.ts`, formats: ["es"], fileName: () => `${mode}.js` },

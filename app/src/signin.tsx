@@ -33,7 +33,7 @@ function Welcome(props: { title: string; children: JSX.Element }) {
   return (
     <Scroll class="flex-1 bg-background" keyboardShouldPersistTaps="handled">
       <View class="w-full max-w-[400px] gap-4 self-center px-6 pb-10 pt-32">
-        <Image src={icon} style={{ width: 48, height: 48 }} />
+        <Image src={icon} accessibilityLabel="" style={{ width: 48, height: 48 }} />
         <Title>{props.title}</Title>
         {props.children}
       </View>

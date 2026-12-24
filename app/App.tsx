@@ -2,7 +2,7 @@ import { mount, signal, UrlScheme, View } from "nsh";
 import { Window } from "nsh/desktop";
 
 import type { User } from "../src/shared";
-import { ApiError, loadConnection, request, send, setConnection, setSignedOutHandler } from "./src/api";
+import { ApiError, connection, loadConnection, request, send, setConnection, setSignedOutHandler } from "./src/api";
 import { forgetDevice } from "./src/device";
 import { Main } from "./src/main";
 import { isWeb, restart, route } from "./src/route";
@@ -21,6 +21,7 @@ function Gate(props: { joining?: string }) {
     error.set("");
     try {
       await loadConnection();
+      if (!isWeb && !connection()) return user.set(null);
       user.set((await request<{ user: User | null }>("/api/session")).user);
     } catch (err) {
       // Signed out is already handled.

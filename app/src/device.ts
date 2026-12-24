@@ -190,6 +190,8 @@ export async function cleanUp(list: LocalItem[], trash: boolean): Promise<LocalI
   const gone = new Set(await Device.remove(safe.map(({ id, rev }) => ({ id, rev })), trash));
   await changeLedger((next) => gone.forEach((id) => next.delete(id)), [...gone]);
   items.set(items().filter((item) => !gone.has(item.id)));
+  // What wasn't removed may have changed since it was listed.
+  if (gone.size < safe.length) void scan();
   return safe.filter((item) => gone.has(item.id));
 }
 

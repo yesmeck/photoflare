@@ -57,7 +57,6 @@ function download(url: string) {
 }
 
 let busy = false;
-addEventListener("beforeunload", (e) => busy && e.preventDefault());
 
 const functions = new Map<string, (args: never) => unknown>([
   ["page", () => ({ origin: location.origin, hover: !matchMedia("(pointer: coarse)").matches })],
@@ -86,8 +85,9 @@ function retryFailedStart() {
   }).observe(status, { childList: true, subtree: true, characterData: true });
 }
 
-export function createHost(player: Player) {
+function followPage(player: Player) {
   retryFailedStart();
+  addEventListener("beforeunload", (e) => busy && e.preventDefault());
   let depth = 0;
   const over = (on: boolean) => player.hostEvent("files.drag", on);
   const carriesFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false;
@@ -107,6 +107,11 @@ export function createHost(player: Player) {
     over(false);
     void filesFromDrop(e.dataTransfer!).then((list) => player.hostEvent("files.drop", keep(list)));
   });
+}
+
+export function createHost(player: Player) {
+  // `nsh test` loads this without a page.
+  if (typeof document !== "undefined") followPage(player);
   return {
     call(name: string, args: unknown) {
       const run = functions.get(name);
