@@ -2,7 +2,7 @@
  * Stands in for R2's S3-compatible API, on top of local buckets. It works out every signature itself, apart from the
  * library the app signs with, and takes nothing but GET and HEAD.
  */
-export const KEY = { IMPORT_ACCOUNT_ID: "0123456789abcdef0123456789abcdef", IMPORT_KEY_ID: "a1b2c3d4e5f60718293a4b5c6d7e8f90", IMPORT_KEY_SECRET: "test-secret/with+signs=" };
+export const KEY = { R2_IMPORT_ACCOUNT_ID: "0123456789abcdef0123456789abcdef", R2_IMPORT_ACCESS_KEY_ID: "a1b2c3d4e5f60718293a4b5c6d7e8f90", R2_IMPORT_SECRET_ACCESS_KEY: "test-secret/with+signs=" };
 
 export interface FakeBucket {
   name: string;
@@ -39,7 +39,7 @@ export async function signatureOf(method: string, url: string, headers: Headers,
 
 const xml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const failure = (status: number, code: string, method = "GET") =>
-  new Response(method === "HEAD" ? null : `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code><Message>About key ${KEY.IMPORT_KEY_ID}</Message></Error>`, { status });
+  new Response(method === "HEAD" ? null : `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code><Message>About key ${KEY.R2_IMPORT_ACCESS_KEY_ID}</Message></Error>`, { status });
 
 export function fakeR2(buckets: FakeBucket[]) {
   const asked: Asked[] = [];
@@ -51,13 +51,13 @@ export function fakeR2(buckets: FakeBucket[]) {
     const url = new URL(request.url);
     const now: Asked = { method, host: url.host, path: url.pathname + url.search, headers };
     asked.push(now);
-    const [, jurisdiction = "default"] = new RegExp(`^${KEY.IMPORT_ACCOUNT_ID}(?:\\.(eu|us|fedramp))?\\.r2\\.cloudflarestorage\\.com$`).exec(url.host) ?? [null, "none"];
+    const [, jurisdiction = "default"] = new RegExp(`^${KEY.R2_IMPORT_ACCOUNT_ID}(?:\\.(eu|us|fedramp))?\\.r2\\.cloudflarestorage\\.com$`).exec(url.host) ?? [null, "none"];
     if (jurisdiction === "none") throw new Error(`a signed request went to ${url.host}`);
     if (method !== "GET" && method !== "HEAD") throw new Error(`R2 was asked to ${method}`);
     const other = world.instead?.(now);
     if (other) return other;
-    if (!headers.get("authorization")?.includes(`Credential=${KEY.IMPORT_KEY_ID}/`)) return failure(403, "InvalidAccessKeyId", method);
-    if (headers.get("authorization")!.split("Signature=")[1] !== (await signatureOf(method, request.url, headers, KEY.IMPORT_KEY_SECRET))) {
+    if (!headers.get("authorization")?.includes(`Credential=${KEY.R2_IMPORT_ACCESS_KEY_ID}/`)) return failure(403, "InvalidAccessKeyId", method);
+    if (headers.get("authorization")!.split("Signature=")[1] !== (await signatureOf(method, request.url, headers, KEY.R2_IMPORT_SECRET_ACCESS_KEY))) {
       return failure(403, "SignatureDoesNotMatch", method);
     }
     const here = world.buckets.filter((b) => (b.jurisdiction ?? "default") === jurisdiction);

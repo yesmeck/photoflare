@@ -114,9 +114,9 @@ import" copies it. Until one of these is set up, that page says so and does noth
    but [can't change anything](https://developers.cloudflare.com/r2/api/tokens/#permissions). Set it to expire soon.
 3. Save the three values with these commands. Each asks for its value; paste it there and nowhere else. They work at once.
 
-       npx wrangler secret put IMPORT_ACCOUNT_ID    # Account Details on the same page
-       npx wrangler secret put IMPORT_KEY_ID        # "Access Key ID"
-       npx wrangler secret put IMPORT_KEY_SECRET    # "Secret Access Key", which is shown only once
+       npx wrangler secret put R2_IMPORT_ACCOUNT_ID         # Account Details on the same page
+       npx wrangler secret put R2_IMPORT_ACCESS_KEY_ID      # "Access Key ID"
+       npx wrangler secret put R2_IMPORT_SECRET_ACCESS_KEY  # "Secret Access Key", which is shown only once
 
 4. After importing, delete the token in the dashboard, and run `npx wrangler secret delete` with each of the three names.
    To replace the key, make a new token, repeat step 3 and delete the old token.
