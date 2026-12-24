@@ -21,7 +21,7 @@ You need what [Getting started](../README.md#what-you-need) lists, and:
 This table follows the documentation of [NSH 0.9](https://nsh.dev/versions/v0.9.0/docs/installation) and
 [its packaging](https://nsh.dev/versions/v0.9.0/docs/packaging), which has the details for each system.
 
-Add the Rust targets for the devices you build for. `app/ext/photoflare-native/rust-toolchain.toml` names the Rust version.
+Add the Rust targets for the devices you build for. `app/rust-toolchain.toml` names the Rust version.
 For Android:
 
 ```sh
@@ -41,8 +41,7 @@ To sign the app as your own, for iOS or an app store, first change `id` in `app/
 
 ## Connecting it
 
-1. Open the app. Under **Library address**, replace what is there with the address of **your** library. The field starts with
-   the address of another one.
+1. Open the app. Under **Library address**, enter the address of your library, like `https://photos.example.com`.
 2. Press **Continue in browser**. Your library opens. Sign in with your passkey if it asks, and press **Connect**.
 3. The app opens again. If it doesn't, copy the code from the browser into the app. The code works once, for five minutes.
 

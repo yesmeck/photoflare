@@ -6,7 +6,7 @@
 import { HTTPException } from "hono/http-exception";
 import { MAX_ZOOM } from "../shared";
 
-/** Optional `vars` in wrangler.jsonc, so not in the generated `Env`. */
+/** Optional `vars` in settings.jsonc, so not in the generated `Env`. */
 type Overrides = { MAP_TILES?: string; MAP_ATTRIBUTION?: string; MAP_CONTACT?: string };
 
 /** `tiles` may name any server of 256-pixel image tiles; empty shows no background. */

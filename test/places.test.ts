@@ -170,7 +170,7 @@ describe("map tiles", () => {
     }
   });
 
-  it("come from another server, or none, when wrangler.jsonc says so", async () => {
+  it("come from another server, or none, when the settings say so", async () => {
     const asked = serve(() => new Response("png", { headers: { "content-type": "image/png" } }));
     const other = { ...env, MAP_TILES: "https://maps.test/{z}/{x}/{y}.png", MAP_ATTRIBUTION: "Maps", MAP_CONTACT: "https://me.test" };
     expect(mapSettings(other).attribution).toBe("Maps");

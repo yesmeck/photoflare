@@ -6,7 +6,7 @@ import type { PhotoRow } from "./library";
 
 // https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
-/** Also in wrangler.jsonc. */
+/** Also in wrangler.base.jsonc. */
 export const CONTENT_CRON = "*/5 * * * *";
 const PER_RUN = 20;
 const PARALLEL = 4;

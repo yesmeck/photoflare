@@ -5,12 +5,13 @@
   "scripts": {
     "dev": "npm run build && npm run db:local && wrangler dev --local --port 5173",
     "build": "bash scripts/build-web.sh",
-    "types": "wrangler types",
-    "typecheck": "wrangler types && tsc -p tsconfig.json && tsc -p tsconfig.worker.json && (cd app && nsh check)",
-    "test": "vitest run",
-    "db:local": "wrangler d1 migrations apply photos --local",
+    "config": "node scripts/config.mjs",
+    "types": "wrangler types --config wrangler.base.jsonc",
+    "typecheck": "npm run -s types && tsc -p tsconfig.json && tsc -p tsconfig.worker.json && (cd app && nsh check)",
+    "test": "vitest run && node --test scripts/setup.test.mjs",
+    "db:local": "npm run -s config && wrangler d1 migrations apply DB --local",
     "setup": "bash scripts/setup.sh",
-    "deploy": "npm run build && wrangler d1 migrations apply photos --remote && wrangler deploy",
+    "deploy": "npm run -s config -- --live && npm run build && wrangler d1 migrations apply DB --remote && wrangler deploy",
     "admin-link": "bash scripts/admin-link.sh"
   },
   "dependencies": {
@@ -24,10 +25,10 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",
     "@types/node": "^26.6.12",
+    "jsonc-parser": "^3.3.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2",
     "wrangler": "^4.177.0"
-  },
-  "homepage": "https://photos.yesmeck.workers.dev"
+  }
 }

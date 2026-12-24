@@ -6,7 +6,7 @@ export default defineConfig(async () => ({
   plugins: [
     cloudflareTest({
       remoteBindings: false, // Never the real, billed AI.
-      wrangler: { configPath: "./wrangler.jsonc" },
+      wrangler: { configPath: "./wrangler.base.jsonc" }, // The same for everyone, whatever their settings are.
       miniflare: {
         // Installs only have the first one until someone sets up importing.
         r2Buckets: { BUCKET: "photos", IMPORT_BUCKET: "import-source", SCANS: "scans" },

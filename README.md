@@ -86,9 +86,6 @@ The pictures are public domain photos from [these sources](docs/images/README.md
 
   `nsh --version` should then print `nsh 0.9.0`. If the command isn't found, add `~/.local/bin` to your `PATH`.
 
-Photoflare names its storage bucket and its database `photos`. If your account already has a bucket or a D1 database with
-that name, setup would use it, so check first.
-
 ### Steps
 
 1. **Get the code** and what it depends on.
@@ -99,58 +96,43 @@ that name, setup would use it, so check first.
    npm ci
    ```
 
-2. **Choose the Rust version** for this folder.
-
-   ```sh
-   rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
-   rustup override set 1.100.1
-   ```
-
-3. **Clear the database ID.** The one in `wrangler.jsonc` belongs to another library, and setup won't start until it is
-   replaced with zeros. Setup then fills in your own.
-
-   ```sh
-   sed -i.bak 's/"database_id": "[^"]*"/"database_id": "00000000-0000-0000-0000-000000000000"/' wrangler.jsonc
-   rm wrangler.jsonc.bak
-   ```
-
-4. **Sign in to Cloudflare.** Your browser opens and asks you to allow access.
+2. **Sign in to Cloudflare.** Your browser opens and asks you to allow access.
 
    ```sh
    npx wrangler login
    ```
 
-5. **Set everything up.**
+3. **Set everything up.**
 
    ```sh
    npm run setup
    ```
 
-   This creates the bucket and the database, builds the app and puts it online. The first build compiles Rust code and
-   can take several minutes. If you are asked to apply migrations, answer yes: they create the tables in your new
-   database. At the end you see an address and a link:
+   This creates a bucket and a database, both called `photos`, builds the app and puts it online. The first build
+   downloads the right version of Rust and compiles code, which can take several minutes. If you are asked to apply
+   migrations, answer yes: they create the tables in your new database. At the end you see an address and a link:
 
    ```text
    Open this within 24 hours, on the device you want to sign in with. It works once:
    https://photos.<your-subdomain>.workers.dev/join/…
    ```
 
-6. **Open that link.** You see "Welcome to Photoflare". Enter your name, press **Create passkey** and follow your device.
+   If your account already has something called `photos`, setup tells you and asks before it uses it. To leave that alone,
+   choose another name: `npm run setup -- --name family-photos`. If setup stops halfway, run it again. It continues where
+   it was.
+
+4. **Open that link.** You see "Welcome to Photoflare". Enter your name, press **Create passkey** and follow your device.
    Your empty library opens, and you are its admin.
 
-7. **Save your settings**, so that [updating](#updating) goes smoothly. Setup wrote your database ID and your address into
-   two files.
-
-   ```sh
-   git commit -am "My settings"
-   ```
-
-8. **Add a second passkey.** Open Account → Passkeys → **Add another browser** and use the link on your phone or another
+5. **Add a second passkey.** Open Account → Passkeys → **Add another browser** and use the link on your phone or another
    computer. Then losing one device doesn't lock you out.
 
 Next, press **Upload**, or drop some photos or a folder on the page.
 
-To try Photoflare without a Cloudflare account, do steps 1 and 2 and then [run it on your computer](#development).
+Setup wrote your database ID and your address into `settings.jsonc`. Git ignores that file, so updates never touch it. Keep
+a copy somewhere safe.
+
+To try Photoflare without a Cloudflare account, do step 1 and then [run it on your computer](#development).
 
 ## Everyday use
 
@@ -199,24 +181,31 @@ downloads; [building and using the apps](docs/apps.md) explains how to make one.
 
 ## Optional features and settings
 
-You change these in `wrangler.jsonc`, and they take effect with `npm run deploy`. `ADDRESSES` and
-the three `R2_IMPORT_` values for a key are different: you set them with a command, and they work at once.
+Your settings are in `settings.jsonc`, which only exists on your computer. Change them there, then run `npm run deploy`. It
+looks like this:
+
+```jsonc
+{
+  "database_id": "<filled in by setup>",
+  "address": "https://photos.example.workers.dev",
+  "vars": { "CONTENT_SEARCH_PER_DAY": 0, "MAP_TILES": "" }
+}
+```
+
+`ADDRESSES` and the three `R2_IMPORT_` values for a key are different: you set them with a command, and they work at once.
 
 | Setting | What it does | When you don't set it |
 |---|---|---|
 | `CONTENT_SEARCH_PER_DAY` | The most photos Cloudflare's AI may look at per day | `0`, which is off |
 | `R2_IMPORT_ACCOUNT_ID`, `R2_IMPORT_ACCESS_KEY_ID`, `R2_IMPORT_SECRET_ACCESS_KEY` | A read-only key, to [import](#importing) from any bucket in the account | Nothing to import from |
-| `IMPORT_BUCKET` | One bucket to [import](#importing) from, without a key | Nothing to import from |
+| `import_bucket` | One bucket to [import](#importing) from, without a key | Nothing to import from |
 | `ADDRESSES` | The [addresses](#using-your-own-domain) your library opens at | Any address of the site works |
 | `MAP_TILES` | Another server for the map's background, like `https://example.com/{z}/{x}/{y}.png`. Empty means no background | OpenStreetMap |
 | `MAP_ATTRIBUTION` | The credit that map server asks for | "© OpenStreetMap contributors" |
 | `MAP_CONTACT` | A web or email address to give the map server | Your site's address |
 
-`CONTENT_SEARCH_PER_DAY` and the `MAP_` settings go inside `vars`, for example:
-
-```jsonc
-"vars": { "CONTENT_SEARCH_PER_DAY": 0, "MAP_TILES": "" },
-```
+`CONTENT_SEARCH_PER_DAY` and the `MAP_` settings go inside `vars`, as above. `import_bucket` goes next to it.
+[All of `settings.jsonc`](docs/how-it-works.md#settings)
 
 ### Search by content
 
@@ -227,7 +216,7 @@ lists what it sees. The words are stored in your database. Searching them uses n
 
 **It covers everyone's library, so tell the people you invited before you turn it on.**
 
-1. In `wrangler.jsonc`, set `CONTENT_SEARCH_PER_DAY` to `20`, then run `npm run deploy`.
+1. In `settings.jsonc`, set `"vars": { "CONTENT_SEARCH_PER_DAY": 20 }`, then run `npm run deploy`.
 2. Wait about ten minutes and search for something you know is in a recent photo.
 3. Compare the use shown on the Workers AI page of the Cloudflare dashboard with the estimate below. Then raise the limit.
 
@@ -281,10 +270,10 @@ To replace a key, create a new one, save it as in step 2, and delete the old tok
 
 #### One bucket, without a key
 
-1. In `wrangler.jsonc`, remove the `//` in front of the `IMPORT_BUCKET` line and fill in the name of the bucket. If the
-   bucket was made with a jurisdiction, add that too: `"jurisdiction": "eu"`.
+1. In `settings.jsonc`, add the name of the bucket: `"import_bucket": "<name>"`. If the bucket was made with a
+   jurisdiction, write `"import_bucket": { "bucket_name": "<name>", "jurisdiction": "eu" }`.
 2. Run `npm run deploy`, then [import your photos](#choosing-what-to-import).
-3. When you are done, put the `//` back and deploy again.
+3. When you are done, remove that line and deploy again.
 
 #### Choosing what to import
 
@@ -325,7 +314,7 @@ people can move without losing access.
 
 3. Open the new address and press "Continue at …". Sign in there with the passkey you have and press **Continue**. You come
    back to the new address, where you create a passkey for it. The link for this works once, for 15 minutes.
-4. Set `homepage` in `package.json` to the new address, so that `npm run admin-link` uses it.
+4. Set `address` in `settings.jsonc` to the new address, so that `npm run admin-link` uses it.
 
 Both addresses open the same library. Before you turn the old one off:
 
@@ -390,8 +379,38 @@ npm run deploy
 ```
 
 `npm run deploy` builds the app, updates the database and puts the new version online. If you are asked to apply
-migrations, answer yes. If Git says that your changes would be overwritten, save them first with
-`git commit -am "My settings"`. Installed apps have to be built again to get new features.
+migrations, answer yes. Installed apps have to be built again to get new features.
+
+### Moving your settings
+
+Only needed if you set Photoflare up before `settings.jsonc` existed, when your settings were in `wrangler.jsonc` and
+`package.json`. Do this **before** you update. If you already tried and Git reported a conflict, run `git merge --abort` first.
+
+1. Create `settings.jsonc` in the project folder, with your own values from those two files:
+
+   ```jsonc
+   {
+     "database_id": "<database_id in wrangler.jsonc>",
+     "address": "<homepage in package.json>"
+   }
+   ```
+
+   If you changed `vars` or turned on `IMPORT_BUCKET`, add [those](#optional-features-and-settings) too. For anything else you
+   changed in `wrangler.jsonc`, see [all of `settings.jsonc`](docs/how-it-works.md#settings).
+
+2. Put the two files back as they were, and update. This undoes every change you made in them, so do step 1 first.
+
+   ```sh
+   git fetch
+   git checkout "$(git merge-base HEAD origin/main)" -- wrangler.jsonc package.json
+   git commit -m "Move my settings to settings.jsonc"
+   git pull --no-rebase
+   npm ci
+   ```
+
+   "Nothing to commit" is fine.
+
+3. Run `npm run config` and check in `wrangler.jsonc` that `database_id` is yours. Then run `npm run deploy`.
 
 ## Backups
 
@@ -402,11 +421,13 @@ with the name `r2`, and run this in the project folder:
 ```sh
 mkdir -p backup
 rclone sync r2:photos/originals ./backup/originals
-npx wrangler d1 export photos --remote --output backup/photos.sql
+npm run config
+npx wrangler d1 export DB --remote --output backup/photos.sql
+cp settings.jsonc backup/
 ```
 
 The `rclone` line downloads your original files. The `wrangler` line saves the database, which holds the albums, tags,
-descriptions and file names. The originals are named by ID, and the database says which is which. There is no command that
+descriptions and file names. If you chose another name than `photos` in setup, use it after `r2:`. The originals are named by ID, and the database says which is which. There is no command that
 restores a backup.
 
 `rclone sync` makes the copy match the bucket. A photo you erased from the library is also erased from the copy the next
@@ -416,10 +437,10 @@ time.
 
 | What you see | What to do |
 |---|---|
-| "Already set up" the first time you run setup | Do step 3 of [Getting started](#steps): replace the database ID with zeros |
-| Setup stops with an error about signing in | Run `npx wrangler login`, then `npm run setup` again |
-| Setup stopped later, and now says "Already set up" | Run `npm run deploy`. Put the address it prints into `homepage` in `package.json`, then run `npm run admin-link` |
-| `can't find crate for std` while building | Rust lacks the web target. Repeat step 2. If it stays, check that `which cargo` shows the one in `~/.cargo/bin`, not one from your system |
+| Setup says that you are not signed in | Run `npx wrangler login`, then `npm run setup` again |
+| Setup stopped halfway | Run `npm run setup` again. It continues where it was |
+| "There is no settings.jsonc" | Run `npm run setup` for a new library. If you already have one, copy your `settings.jsonc` into this folder, or see [Moving your settings](#moving-your-settings) |
+| `can't find crate for std` while building | Another Rust is used than the one from rustup. `which cargo` should show the one in `~/.cargo/bin`, not one from your system |
 | An error about `clang`, `llvm-ar`, `zstd-sys` or `wayland` while building | Install the build tools listed under [What you need](#what-you-need) |
 | The passkey isn't accepted | It only works at the address where it was made. See [Using your own domain](#using-your-own-domain) |
 | You lost every passkey | As the admin, run `npm run admin-link` and open the link it prints. Everyone else asks the admin for a new sign-in link |
@@ -433,7 +454,7 @@ time.
 
 ## Development
 
-Do steps 1 and 2 of [Getting started](#steps). You don't need a Cloudflare account. Then start the app:
+Do step 1 of [Getting started](#steps). You don't need a Cloudflare account. Then start the app:
 
 ```sh
 npm run dev
@@ -449,10 +470,11 @@ npm run admin-link -- --local
 |---|---|
 | `npm run dev` | Builds the app and serves it on your computer |
 | `npm run build` | Builds the app for browsers into `dist/` |
-| `npm test` | Tests of the server, in the Workers runtime |
+| `npm test` | Tests of the server, in the Workers runtime, and of the setup |
 | `npm run typecheck` | Type checks of the server and the app |
 | `cd app && nsh test` | Tests of the app and its Rust code |
 | `npm run setup` | The first deploy: creates the bucket and the database |
+| `npm run config` | Writes `wrangler.jsonc`, from `wrangler.base.jsonc` and your `settings.jsonc`. Most other commands do this too |
 | `npm run deploy` | Every later deploy: builds, updates the database, deploys |
 | `npm run admin-link` | Prints a one-time link that adds a passkey to the admin account |
 

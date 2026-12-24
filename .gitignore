@@ -3,5 +3,7 @@ dist
 .wrangler
 .dev.vars
 worker-configuration.d.ts
+settings.jsonc
+wrangler.jsonc
 .secrets.production
 backup
