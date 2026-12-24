@@ -9,7 +9,6 @@ import { createResource } from "./feed";
 import { go, hostOf, movePath, movingTo, page, route } from "./route";
 import { Button, ErrorText, Field, Hint, TextButton, Title } from "./ui";
 
-const HOME = "https://photos.yesmeck.workers.dev";
 const SCHEME = "photoflare";
 
 /** Runs one action at a time and keeps its error next to the button that caused it. */
@@ -202,7 +201,7 @@ interface Attempt { server: string; verifier: string }
 /** The app's half. The secret it starts with never leaves it, so a code someone else sees is worthless. */
 export function Connect(props: { onDone: () => void; link: () => string | null }) {
   const { busy, error, run } = createAction();
-  const server = signal(HOME);
+  const server = signal("");
   const code = signal("");
   const attempt = signal<Attempt | null>(null);
 
@@ -244,7 +243,7 @@ export function Connect(props: { onDone: () => void; link: () => string | null }
         else={
           <>
             <Hint>Your browser will open so you can sign in with your passkey and connect this device.</Hint>
-            <Field testID="server" code label="Library address" value={server()} onChange={(v) => server.set(v)} onSubmit={start} />
+            <Field testID="server" code label="Library address" placeholder="https://photos.example.com" value={server()} onChange={(v) => server.set(v)} onSubmit={start} />
             <Button testID="connect" primary disabled={busy()} label="Continue in browser" onPress={start} />
           </>
         }

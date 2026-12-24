@@ -19,7 +19,7 @@ const concat = (...parts: Uint8Array[]) => new Uint8Array(parts.flatMap((p) => [
 export class Client {
   cookies = new Map<string, string>();
   origin = ORIGIN;
-  /** Settings of the Worker that differ from wrangler.jsonc. */
+  /** Settings of the Worker that differ from wrangler.base.jsonc. */
   vars: Record<string, string> | null = null;
   static at(origin: string, vars: Record<string, string> | null) {
     return Object.assign(new Client(), { origin, vars });

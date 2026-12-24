@@ -28,6 +28,26 @@ the `workers.dev` address contains the Worker's name, so renaming the Worker wou
 | `app/ext/photoflare-native` | The same in the installed apps, in Rust |
 | `migrations/` | The database, step by step |
 
+## Settings
+
+`wrangler.base.jsonc` is what every installation has in common. `settings.jsonc` is yours, and Git ignores it.
+`scripts/config.mjs` puts the two together in `wrangler.jsonc`, which is also ignored and is the file that Wrangler reads. The
+npm commands do this by themselves. Before you run `npx wrangler` yourself after changing a setting, run `npm run config`.
+
+| In `settings.jsonc` | |
+|---|---|
+| `database_id` | The D1 database. The only one a deploy can't do without |
+| `address` | Where the site is, for the links of `npm run admin-link` |
+| `name` | Another name than `photos` for the Worker, the bucket and the database. Changing it later points the site at other ones |
+| `account_id` | The Cloudflare account, if you can use several |
+| `vars` | Added to the shared `vars` |
+| `import_bucket` | A bucket to import from: its name, or `{ "bucket_name": "…", "jurisdiction": "eu" }` |
+| `wrangler` | Any other [Wrangler setting](https://developers.cloudflare.com/workers/wrangler/configuration/), such as `{ "routes": […] }`. Each replaces the shared one of that name completely |
+
+Anything that touches the live site stops when `settings.jsonc` or its `database_id` is missing. `npx wrangler deploy` checks
+that too, and that `wrangler.jsonc` is up to date. Local development works without settings. The tests and the type check read
+only `wrangler.base.jsonc`, so your settings can't change their result.
+
 ## Uploads and storage
 
 The device does the heavy work: hashing, reading EXIF, decoding HEIC and making thumbnails. That way the Worker fits the free
@@ -71,7 +91,7 @@ in until it is corrected.
 
 If you turn the `workers.dev` address off in the dashboard, the next `wrangler deploy`
 [turns it back on](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/). Adding `routes` to
-`wrangler.jsonc` without `"workers_dev": true` turns it off.
+[`wrangler`](#settings) without `"workers_dev": true` turns it off.
 
 ## Albums several people add to
 
@@ -138,7 +158,7 @@ Each photo is looked at once. If that fails it is tried twice more, an hour and 
 ones that were given up on:
 
 ```sh
-npx wrangler d1 execute photos --remote --command "UPDATE photo_contents SET attempts = 0 WHERE words IS NULL"
+npx wrangler d1 execute DB --remote --command "UPDATE photo_contents SET attempts = 0 WHERE words IS NULL"
 ```
 
 **The cost estimate.** The model costs $0.10 per million tokens in and $0.30 per million out (read on 25 December 2026). At about
