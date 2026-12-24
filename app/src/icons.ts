@@ -20,6 +20,10 @@ const PATHS = {
   device: "M7 2.5h10v19H7zM11 18.5h2",
   calendar: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5",
   clock: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 7v5.5l3.5 2",
+  pin: "M12 21s-6.5-6-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 15 12 21 12 21zM12 7.5a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6z",
+  plus: "M12 5v14M5 12h14",
+  minus: "M5 12h14",
+  fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   open: "M10 5H5v14h14v-5M14 4h6v6M20 4l-9 9",
 } as const;
 

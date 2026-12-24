@@ -1,19 +1,20 @@
 // One person's library: what is shown, what is selected and everything that can be done to it.
 import { batch, computed, effect, lifecycle, signal, untracked } from "nsh";
 
-import type { Album, BulkAction, Memory, Month, Photo, Summary, User } from "../../src/shared";
+import type { Album, BulkAction, Memory, Month, Photo, Places, Summary, User } from "../../src/shared";
 import { ApiError, bulk, send } from "./api";
 import { createFeed, createResource } from "./feed";
 import { localDate, plural } from "./format";
 import { back, canGoBack, go, route, withQuery } from "./route";
 import { askChoice, askConfirm, askText, toast } from "./ui";
 
-export type View = { kind: "all" | "favorites" | "videos" | "trash" | "albums" | "account" | "backup" | "memories" } | { kind: "album" | "tag"; value: string };
+export type View = { kind: "all" | "favorites" | "videos" | "trash" | "albums" | "account" | "backup" | "memories" | "map" } | { kind: "album" | "tag" | "place"; value: string };
 
 export function parseView(path: string): View {
   const [, first, second] = path.split("/");
   if (first === "favorites" || first === "videos" || first === "trash" || first === "account" || first === "backup" || first === "memories") return { kind: first };
   if (first === "albums") return second ? { kind: "album", value: second } : { kind: "albums" };
+  if (first === "map") return second ? { kind: "place", value: decodeURIComponent(second) } : { kind: "map" };
   if (first === "tags" && second) return { kind: "tag", value: decodeURIComponent(second) };
   return { kind: "all" };
 }
@@ -24,6 +25,7 @@ export function filterQuery(view: View, q: string, today: string): string {
   if (view.kind === "videos") params.set("kind", "video");
   if (view.kind === "trash") params.set("trash", "1");
   if (view.kind === "memories") params.set("onThisDay", today);
+  if (view.kind === "place") params.set("area", view.value);
   if (view.kind === "album") params.set("album", view.value);
   if (view.kind === "tag") params.set("tag", view.value);
   if (q) params.set("q", q);
@@ -38,7 +40,7 @@ export function createLibrary(user: User) {
   const q = computed(() => route().searchParams.get("q") ?? "");
   const before = computed(() => route().searchParams.get("before"));
   const openId = computed(() => route().searchParams.get("photo"));
-  const hasPhotos = computed(() => !["albums", "account", "backup"].includes(view().kind));
+  const hasPhotos = computed(() => !["albums", "account", "backup", "map"].includes(view().kind));
   const today = signal(localDate());
   effect(() => {
     // The app may stay open past midnight, or sleep through it.
@@ -65,6 +67,7 @@ export function createLibrary(user: User) {
   const albums = createResource<Album[]>(() => "/api/albums", either);
   const months = createResource<Month[]>(() => (hasPhotos() ? `/api/months?${query()}` : null), either);
   const memories = createResource<Memory[]>(() => `/api/memories?date=${today()}`, either);
+  const places = createResource<Places>(() => (view().kind === "map" ? "/api/places" : null), either);
   const albumId = computed(() => {
     const v = view();
     return v.kind === "album" ? v.value : null;
@@ -222,7 +225,7 @@ export function createLibrary(user: User) {
   };
 
   return {
-    user, view, q, before, openId, hasPhotos, feed, summary, albums, months, today, memories, album, albumId, selected, refresh, recount, attempt,
+    user, view, q, before, openId, hasPhotos, feed, summary, albums, months, today, memories, places, album, albumId, selected, refresh, recount, attempt,
     trash, restore, favorite, removeFromAlbum, destroy, tag, newAlbum, addToAlbum, renameAlbum, deleteAlbum, setShared,
     index, photo, show, close, save,
   };

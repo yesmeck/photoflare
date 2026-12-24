@@ -6,6 +6,7 @@ import * as devices from "./devices";
 import * as library from "./library";
 import { serveMedia } from "./media";
 import * as people from "./people";
+import { mapSettings, serveTile } from "./tiles";
 import * as validate from "./validate";
 
 const app = new Hono<auth.AppEnv>();
@@ -147,6 +148,9 @@ app.get("/media/:id/:variant", async (c) => {
   return serveMedia(c.env, c.req.raw, row, variant, { maxAge: YEAR, download: c.req.query("download") !== undefined });
 });
 
+app.get("/media/tiles/:z/:x/:y", (c) =>
+  serveTile(c.env, new URL(c.req.url).origin, c.req.param("z"), c.req.param("x"), c.req.param("y")));
+
 app.get("/api/summary", async (c) => c.json(await library.summary(c.env, c.var.user.id)));
 
 const filterOf = (query: (name: string) => string | undefined): library.Filter => ({
@@ -157,6 +161,7 @@ const filterOf = (query: (name: string) => string | undefined): library.Filter =
   favorite: query("favorite") === "1",
   trash: query("trash") === "1",
   onThisDay: query("onThisDay") === undefined ? undefined : validate.date(query("onThisDay")),
+  area: query("area") === undefined ? undefined : validate.area(query("area")),
 });
 
 app.get("/api/photos", async (c) => {
@@ -174,6 +179,18 @@ app.get("/api/months", async (c) => c.json(await library.listMonths(c.env, c.var
 
 /** `date` is the date where the person is, which the server can't know. */
 app.get("/api/memories", async (c) => c.json(await library.listMemories(c.env, c.var.user.id, validate.date(c.req.query("date")))));
+
+app.get("/api/places", async (c) => c.json({ ...(await library.places(c.env, c.var.user.id)), attribution: mapSettings(c.env).attribution }));
+
+app.get("/api/places/clusters", async (c) =>
+  c.json(await library.listClusters(c.env, c.var.user.id, validate.area(c.req.query("area")), validate.zoom(c.req.query("zoom")))));
+
+app.get("/api/places/unread", async (c) => c.json(await library.listPlaceUnread(c.env, c.var.user.id, c.req.query("after") ?? "")));
+
+app.put("/api/places/:id", async (c) => {
+  if (!(await library.setPlace(c.env, c.var.user.id, c.req.param("id"), validate.place(await c.req.json())))) notFound();
+  return c.json({ ok: true });
+});
 
 app.post("/api/photos", async (c) => c.json(await library.reservePhoto(c.env, c.var.user.id, validate.newPhoto(await c.req.json()))));
 

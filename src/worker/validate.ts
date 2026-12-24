@@ -1,5 +1,5 @@
 import { HTTPException } from "hono/http-exception";
-import { MAX_BULK, MAX_STORED, MIMES, type BulkAction, type NewPhoto } from "../shared";
+import { MAX_BULK, MAX_STORED, MAX_ZOOM, MIMES, type Area, type BulkAction, type NewPhoto } from "../shared";
 
 const bad = (message: string): never => {
   throw new HTTPException(400, { message });
@@ -50,6 +50,22 @@ export function date(value: unknown): string {
   return typeof value === "string" && dateTime(`${value}T00:00:00`) ? value : bad("Expected a date, YYYY-MM-DD");
 }
 
+/** "west,south,east,north" */
+export function area(value: unknown): Area {
+  const [west, south, east, north, ...rest] = typeof value === "string" ? value.split(",").map((n) => (n.trim() ? Number(n) : NaN)) : [];
+  if (rest.length) return bad("Expected an area: west,south,east,north");
+  return [number(west, "west", -180, 180), number(south, "south", -90, 90), number(east, "east", -180, 180), number(north, "north", -90, 90)];
+}
+
+export const zoom = (value: unknown): number =>
+  number(typeof value === "string" && /^\d+$/.test(value) ? Number(value) : NaN, "zoom", 0, MAX_ZOOM);
+
+/** Where a photo was taken, or null when its file doesn't say. */
+export function place(body: unknown): { lat: number; lon: number } | null {
+  const b = object(body);
+  return b.lat == null && b.lon == null ? null : { lat: number(b.lat, "lat", -90, 90), lon: number(b.lon, "lon", -180, 180) };
+}
+
 export function tag(value: unknown): string {
   return text(value, "tag", 50).toLowerCase().replace(/\s+/g, " ");
 }
@@ -75,6 +91,7 @@ export function newPhoto(body: unknown): NewPhoto {
     camera: optionalText(b.camera, "camera"),
     lens: optionalText(b.lens, "lens"),
     exposure: optionalText(b.exposure, "exposure"),
+    placeRead: b.placeRead === true,
     dateKnown: typeof b.dateKnown === "boolean" ? b.dateKnown : null,
   };
 }

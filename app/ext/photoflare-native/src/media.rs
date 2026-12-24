@@ -89,6 +89,7 @@ pub fn prepare(original: &mut Original, still: impl FnOnce() -> Option<Vec<u8>>)
     let facts = if video { Facts::default() } else { read_exif(&mut original.file) };
     let recorded = if video { mp4_time(&mut original.file).ok().flatten() } else { None };
     let date_known = facts.taken.is_some() || recorded.is_some();
+    let place = if video { mp4_place(&mut original.file).ok().flatten() } else { facts.place };
     let taken = facts.taken.clone().unwrap_or_else(|| local_time(recorded.unwrap_or(original.time)));
 
     let own_decoder = matches!(original.mime, "image/jpeg" | "image/png" | "image/webp" | "image/gif");
@@ -119,7 +120,7 @@ pub fn prepare(original: &mut Original, still: impl FnOnce() -> Option<Vec<u8>>)
         meta: json!({
             "hash": hash, "filename": last_chars(&original.name, 255), "mime": original.mime, "size": size,
             "width": width, "height": height, "duration": original.duration, "takenAt": taken, "dateKnown": date_known,
-            "lat": facts.place.map(|p| p.0), "lon": facts.place.map(|p| p.1),
+            "lat": place.map(|p| p.0), "lon": place.map(|p| p.1), "placeRead": true,
             "camera": facts.camera, "lens": facts.lens, "exposure": facts.exposure,
         }),
         hash,
@@ -268,10 +269,9 @@ fn read_exif(file: &mut File) -> Facts {
         let negative = matches!(text(reference).as_deref(), Some("S" | "W"));
         value.is_finite().then_some(if negative { -value } else { value })
     };
-    // Some cameras write 0,0 when they have no fix.
     let place = degrees(Tag::GPSLatitude, Tag::GPSLatitudeRef)
         .zip(degrees(Tag::GPSLongitude, Tag::GPSLongitudeRef))
-        .filter(|(lat, lon)| (*lat != 0.0 || *lon != 0.0) && lat.abs() <= 90.0 && lon.abs() <= 180.0);
+        .filter(real_place);
 
     Facts {
         taken: text(Tag::DateTimeOriginal).or_else(|| text(Tag::DateTimeDigitized)).and_then(|t| exif_time(&t)),
@@ -280,6 +280,11 @@ fn read_exif(file: &mut File) -> Facts {
         lens: text(Tag::LensModel),
         exposure: (!exposure.is_empty()).then(|| exposure.join(" · ")),
     }
+}
+
+/// Some cameras write 0,0 when they have no fix.
+fn real_place((lat, lon): &(f64, f64)) -> bool {
+    (*lat != 0.0 || *lon != 0.0) && lat.abs() <= 90.0 && lon.abs() <= 180.0
 }
 
 /// 2.0 → "2", 2.84 → "2.8".
@@ -325,6 +330,38 @@ fn mp4_time(file: &mut File) -> std::io::Result<Option<i64>> {
         return Ok((unix > 631_152_000 && unix < now + 86_400).then_some(unix * 1000));
     }
     Ok(None)
+}
+
+/// Where an MP4/MOV was recorded: phones write it as text like "+59.3293+018.0686+012.000/", after one of two names.
+fn mp4_place(file: &mut File) -> std::io::Result<Option<(f64, f64)>> {
+    const EDGE: u64 = 4 << 20;
+    let size = file.seek(SeekFrom::End(0))?;
+    for start in [0, size.saturating_sub(EDGE)] {
+        file.seek(SeekFrom::Start(start))?;
+        let mut bytes = Vec::new();
+        file.take(EDGE).read_to_end(&mut bytes)?;
+        let named = |name: &[u8]| bytes.windows(name.len()).position(|w| w == name);
+        for at in [named(b"\xa9xyz"), named(b"location.ISO6709")].into_iter().flatten() {
+            let near = &bytes[at..bytes.len().min(at + (64 << 10))];
+            if let Some(place) = (0..near.len()).find_map(|i| iso6709(&near[i..])) {
+                return Ok(Some(place).filter(real_place));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// "+DD.D…+DDD.D…" followed by an altitude or the closing slash.
+fn iso6709(text: &[u8]) -> Option<(f64, f64)> {
+    fn degrees(text: &[u8], whole: usize) -> Option<(f64, &[u8])> {
+        let shaped = matches!(text.first()?, b'+' | b'-') && text.get(1..=whole)?.iter().all(u8::is_ascii_digit) && text.get(whole + 1) == Some(&b'.');
+        let fraction = text.get(whole + 2..)?.iter().take_while(|b| b.is_ascii_digit()).count();
+        let (number, rest) = text.split_at(whole + 2 + fraction);
+        (shaped && fraction > 0).then_some((std::str::from_utf8(number).ok()?.parse().ok()?, rest))
+    }
+    let (lat, rest) = degrees(text, 2)?;
+    let (lon, rest) = degrees(rest, 3)?;
+    matches!(rest.first(), Some(b'+' | b'-' | b'/')).then_some((lat, lon))
 }
 
 #[cfg(test)]
@@ -426,6 +463,16 @@ mod tests {
         assert!(prepare(&mut original(b"not an image", "x.jpg"), || None).is_err());
         assert!(prepare(&mut original(b"heic bytes", "x.heic"), || None).is_err());
         assert!(prepare(&mut original(b"", "x.jpg"), || None).is_err());
+    }
+
+    #[test]
+    fn reads_where_a_video_was_recorded() {
+        let place = |bytes: &[u8]| mp4_place(&mut file(bytes)).unwrap();
+        assert_eq!(place(b"\0\0\0\x1e\xa9xyz\0\x12\x15\xc7+59.3293+018.0686/"), Some((59.3293, 18.0686)));
+        assert_eq!(place(b"com.apple.quicktime.location.ISO6709\0ilst\0data-33.8568+151.2153+005.120/"), Some((-33.8568, 151.2153)));
+        assert_eq!(place(b"\xa9xyz\0\0+00.0000+000.0000/"), None);
+        assert_eq!(place(b"\xa9xyz nothing +59.3 +18"), None);
+        assert_eq!(place(b"+59.3293+018.0686/ without a name"), None);
     }
 
     #[test]

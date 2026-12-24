@@ -98,7 +98,7 @@ async function readImage(file: File, mime: string): Promise<Media> {
   const [bitmap, exif] = await Promise.all([decode(file, mime), readExif(file, mime)]);
   try {
     return {
-      meta: { width: bitmap.width, height: bitmap.height, duration: null, ...exif, takenAt: exif.takenAt ?? localTime(new Date(file.lastModified)), dateKnown: exif.takenAt !== null },
+      meta: { width: bitmap.width, height: bitmap.height, duration: null, ...exif, placeRead: true, takenAt: exif.takenAt ?? localTime(new Date(file.lastModified)), dateKnown: exif.takenAt !== null },
       thumb: await render(bitmap, bitmap.width, bitmap.height, THUMB_EDGE, 0.8),
       preview: await render(bitmap, bitmap.width, bitmap.height, PREVIEW_EDGE, 0.85),
     };
@@ -161,14 +161,11 @@ async function readExif(file: File, mime: string): Promise<Exif> {
     num(tags.FocalLength) && `${Math.round(num(tags.FocalLength)!)} mm`,
     num(tags.ISO) && `ISO ${num(tags.ISO)}`,
   ].filter(Boolean);
-  const lat = num(tags.latitude);
-  const lon = num(tags.longitude);
-  // Some cameras write 0,0 when they have no fix.
-  const located = lat !== null && lon !== null && (lat !== 0 || lon !== 0) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+  const place = placeOf(num(tags.latitude), num(tags.longitude));
   return {
     takenAt: exifTime(tags.DateTimeOriginal) ?? exifTime(tags.CreateDate),
-    lat: located ? lat : null,
-    lon: located ? lon : null,
+    lat: place?.lat ?? null,
+    lon: place?.lon ?? null,
     camera: model && make && !model.toLowerCase().startsWith(make.split(" ")[0]!.toLowerCase()) ? `${make} ${model}` : model,
     lens: text(tags.LensModel),
     exposure: exposure.join(" · ") || null,
@@ -208,7 +205,8 @@ function localTime(date: Date): string {
 
 async function readVideo(file: File): Promise<Media> {
   const recorded = await mp4Time(file);
-  const base = { takenAt: localTime(recorded ?? new Date(file.lastModified)), dateKnown: recorded !== null, lat: null, lon: null, camera: null, lens: null, exposure: null };
+  const { lat, lon } = (await mp4Place(file)) ?? { lat: null, lon: null };
+  const base = { takenAt: localTime(recorded ?? new Date(file.lastModified)), dateKnown: recorded !== null, placeRead: true, lat, lon, camera: null, lens: null, exposure: null };
   const url = URL.createObjectURL(file);
   const video = document.createElement("video");
   try {
@@ -269,6 +267,46 @@ export async function mp4Time(file: Blob): Promise<Date | null> {
     }
   }
   return null;
+}
+
+/** Where an MP4/MOV was recorded: phones write it as text like "+59.3293+018.0686+012.000/", after one of two names. */
+export async function mp4Place(file: Blob): Promise<Place | null> {
+  const edge = 4 * 1024 * 1024;
+  for (const slice of [file.slice(0, edge), file.slice(-edge)]) {
+    // One character per byte.
+    const text = new TextDecoder("windows-1252").decode(await slice.arrayBuffer());
+    for (const { index } of text.matchAll(/\u00a9xyz|location\.ISO6709/g)) {
+      const found = text.slice(index, index + 64 * 1024).match(/([+-]\d{2}\.\d+)([+-]\d{3}\.\d+)[+-/]/);
+      if (found) return placeOf(Number(found[1]), Number(found[2]));
+    }
+  }
+  return null;
+}
+
+// ---- Locations of photos that are already in the library ----
+
+export interface Place { lat: number; lon: number }
+
+/** Some cameras write 0,0 when they have no fix. */
+const placeOf = (lat: number | null, lon: number | null): Place | null =>
+  lat !== null && lon !== null && (lat !== 0 || lon !== 0) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null;
+
+/** Reads as little of the stored original as its type allows. */
+export async function readPlace({ url, mime, size }: { url: string; mime: string; size: number }): Promise<Place | null> {
+  const part = async (from: number, to: number): Promise<Blob> => {
+    // Not kept by the browser: originals are large, and this is the only time they are read.
+    const res = await fetch(url, { headers: { range: `bytes=${from}-${to - 1}` }, cache: "no-store" });
+    if (!res.ok) throw new ApiError(`The server answered ${res.status}`, res.status);
+    return res.blob();
+  };
+  const edge = 4 * 1024 * 1024;
+  if (MIMES[mime]?.kind === "video") {
+    if (size <= 2 * edge) return mp4Place(await part(0, size));
+    return (await mp4Place(await part(0, edge))) ?? mp4Place(await part(size - edge, size));
+  }
+  // A JPEG starts with its EXIF; the other types may have it anywhere.
+  const { lat, lon } = await readExif(new File([await part(0, mime === "image/jpeg" ? Math.min(size, 256 * 1024) : size)], "photo"), mime);
+  return lat !== null && lon !== null ? { lat, lon } : null;
 }
 
 // ---- Dropped folders ----

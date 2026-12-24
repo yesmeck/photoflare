@@ -9,12 +9,15 @@ import {
   TRASH_DAYS,
   VARIANTS,
   type Album,
+  type Area,
   type BulkAction,
+  type Cluster,
   type Memory,
   type Month,
   type NewPhoto,
   type Page,
   type Photo,
+  type Places,
   type SharedPhoto,
   type Summary,
   type Variant,
@@ -57,6 +60,8 @@ export interface Filter {
   trash?: boolean;
   /** The person's own date, YYYY-MM-DD: only photos taken on that day in earlier years. */
   onThisDay?: string;
+  /** Only photos taken here. */
+  area?: Area;
 }
 
 export function objectKey(photo: Pick<PhotoRow, "id" | "mime">, variant: Variant): string {
@@ -101,6 +106,11 @@ export function earlierDays(date: string): string[] {
   return Array.from({ length: 200 }, (_, i) => String(year - 1 - i).padStart(4, "0")).flatMap((y) => days.map((day) => y + day));
 }
 
+function inside([west, south, east, north]: Area): { sql: string; args: number[] } {
+  const lon = west <= east ? "p.lon >= ? AND p.lon <= ?" : "(p.lon >= ? OR p.lon <= ?)";
+  return { sql: `p.lat IS NOT NULL AND p.lat >= ? AND p.lat <= ? AND ${lon}`, args: [south, north, west, east] };
+}
+
 function where(userId: string, filter: Filter): { sql: string; args: unknown[] } {
   // The plus keeps SQLite from walking the whole library when the few photos of a day are looked up directly.
   const parts = [filter.onThisDay ? "+p.user_id = ?" : "p.user_id = ?", "p.status = 'ready'", `p.deleted_at IS ${filter.trash ? "NOT NULL" : "NULL"}`];
@@ -124,6 +134,11 @@ function where(userId: string, filter: Filter): { sql: string; args: unknown[] }
       SELECT x.id FROM json_each(?) d CROSS JOIN photos x
       WHERE x.user_id = ? AND x.status = 'ready' AND x.taken_at >= d.value AND x.taken_at < d.value || 'U')`);
     args.push(JSON.stringify(earlierDays(filter.onThisDay)), userId);
+  }
+  if (filter.area) {
+    const here = inside(filter.area);
+    parts.push(here.sql);
+    args.push(...here.args);
   }
   // instr rather than LIKE: D1 caps LIKE patterns at 50 bytes. Every word must match somewhere.
   for (const word of (filter.q ?? "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)) {
@@ -188,6 +203,62 @@ export async function listMemories(env: Env, userId: string, date: string): Prom
   return results.map(({ year, count, coverId }) => ({ year, count, coverId }));
 }
 
+// ---- Places. Locations are the owner's alone: nothing here is reachable through a share link ----
+
+export async function places(env: Env, userId: string): Promise<Omit<Places, "attribution">> {
+  const { sql, args } = where(userId, {});
+  const [found, unread] = await env.DB.batch<Record<string, number>>([
+    env.DB.prepare(
+      `SELECT count(*) AS located, min(p.lon) AS west, min(p.lat) AS south, max(p.lon) AS east, max(p.lat) AS north
+       FROM photos p WHERE ${sql} AND p.lat IS NOT NULL`,
+    ).bind(...args),
+    env.DB.prepare(`SELECT count(*) AS n FROM photos p WHERE ${sql} AND p.lat IS NULL AND p.place_read = 0`).bind(...args),
+  ]);
+  const { located = 0, west, south, east, north } = found!.results[0]!;
+  return { located, area: located ? ([west, south, east, north] as Area) : null, unread: unread!.results[0]!.n ?? 0 };
+}
+
+/** Photos in an area, gathered into the squares of a grid that has four to a tile's side, so a screen never has many. */
+export async function listClusters(env: Env, userId: string, area: Area, zoom: number): Promise<Cluster[]> {
+  const { sql, args } = where(userId, { area });
+  const squares = 4 * 2 ** zoom; // A number of our own making, so it can be part of the statement.
+  // The Web Mercator projection the tiles use, which ends at 85.05°.
+  const { results } = await env.DB.prepare(
+    `SELECT avg(p.lat) AS lat, avg(p.lon) AS lon, count(*) AS count, max(p.taken_at || p.id) AS newest,
+       min(p.lon) AS west, min(p.lat) AS south, max(p.lon) AS east, max(p.lat) AS north,
+       CAST((p.lon + 180) / 360 * ${squares} AS INTEGER) AS x,
+       CAST((0.5 - ln(tan(pi() / 4 + radians(max(-85.05, min(85.05, p.lat))) / 2)) / (2 * pi())) * ${squares} AS INTEGER) AS y
+     FROM photos p WHERE ${sql} GROUP BY x, y ORDER BY count DESC LIMIT 1000`,
+  )
+    .bind(...args)
+    .all<{ lat: number; lon: number; count: number; newest: string; west: number; south: number; east: number; north: number }>();
+  return results.map(({ lat, lon, count, newest, west, south, east, north }) => ({
+    lat, lon, count, coverId: newest.slice("YYYY-MM-DDTHH:MM:SS".length), area: [west, south, east, north],
+  }));
+}
+
+/** Photos whose files haven't been searched for a location, in a fixed order so that one that fails is passed over. */
+export async function listPlaceUnread(env: Env, userId: string, after: string): Promise<Pick<Photo, "id" | "mime" | "size">[]> {
+  const { sql, args } = where(userId, {});
+  const { results } = await env.DB.prepare(
+    `SELECT p.id, p.mime, p.size FROM photos p WHERE ${sql} AND p.lat IS NULL AND p.place_read = 0 AND p.id > ? ORDER BY p.id LIMIT 60`,
+  )
+    .bind(...args, after)
+    .all<Pick<Photo, "id" | "mime" | "size">>();
+  return results;
+}
+
+/** Notes what a file says about where it was taken. A location that is already known stays. */
+export async function setPlace(env: Env, userId: string, id: string, place: { lat: number; lon: number } | null): Promise<boolean> {
+  const { meta } = await env.DB.prepare(
+    `UPDATE photos SET place_read = 1, lat = CASE WHEN lat IS NULL THEN ? ELSE lat END, lon = CASE WHEN lat IS NULL THEN ? ELSE lon END
+     WHERE id = ? AND user_id = ? AND status = 'ready'`,
+  )
+    .bind(place?.lat ?? null, place?.lon ?? null, id, userId)
+    .run();
+  return meta.changes > 0;
+}
+
 export async function summary(env: Env, userId: string): Promise<Summary> {
   const [totals, tags] = await env.DB.batch([
     env.DB.prepare(
@@ -228,8 +299,8 @@ export async function reservePhoto(
   photo: NewPhoto,
 ): Promise<{ id: string; duplicate: boolean; trashed: boolean }> {
   await env.DB.prepare(
-    `INSERT INTO photos (id, user_id, hash, kind, filename, mime, size, width, height, duration, taken_at, created_at, lat, lon, camera, lens, exposure, date_known)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, hash) DO NOTHING`,
+    `INSERT INTO photos (id, user_id, hash, kind, filename, mime, size, width, height, duration, taken_at, created_at, lat, lon, camera, lens, exposure, date_known, place_read)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, hash) DO NOTHING`,
   )
     .bind(
       crypto.randomUUID(),
@@ -250,6 +321,7 @@ export async function reservePhoto(
       photo.lens,
       photo.exposure,
       photo.dateKnown == null ? null : Number(photo.dateKnown),
+      Number(photo.placeRead ?? false),
     )
     .run();
   const row = await env.DB.prepare("SELECT id, status, deleted_at FROM photos WHERE user_id = ? AND hash = ?")
