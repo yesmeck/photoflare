@@ -1,0 +1,216 @@
+// One person's library: what is shown, what is selected and everything that can be done to it.
+import { batch, computed, effect, signal, untracked } from "nsh";
+
+import type { Album, BulkAction, Month, Photo, Summary, User } from "../../src/shared";
+import { ApiError, bulk, send } from "./api";
+import { createFeed, createResource } from "./feed";
+import { plural } from "./format";
+import { back, canGoBack, go, route, withQuery } from "./route";
+import { askChoice, askConfirm, askText, toast } from "./ui";
+
+export type View = { kind: "all" | "favorites" | "videos" | "trash" | "albums" | "account" | "backup" } | { kind: "album" | "tag"; value: string };
+
+export function parseView(path: string): View {
+  const [, first, second] = path.split("/");
+  if (first === "favorites" || first === "videos" || first === "trash" || first === "account" || first === "backup") return { kind: first };
+  if (first === "albums") return second ? { kind: "album", value: second } : { kind: "albums" };
+  if (first === "tags" && second) return { kind: "tag", value: decodeURIComponent(second) };
+  return { kind: "all" };
+}
+
+export function filterQuery(view: View, q: string): string {
+  const params = new URLSearchParams();
+  if (view.kind === "favorites") params.set("favorite", "1");
+  if (view.kind === "videos") params.set("kind", "video");
+  if (view.kind === "trash") params.set("trash", "1");
+  if (view.kind === "album") params.set("album", view.value);
+  if (view.kind === "tag") params.set("tag", view.value);
+  if (q) params.set("q", q);
+  return params.toString();
+}
+
+export type Edit = { description?: string; takenAt?: string; tags?: string[] };
+export type Library = ReturnType<typeof createLibrary>;
+
+export function createLibrary(user: User) {
+  const view = computed(() => parseView(route().pathname), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  const q = computed(() => route().searchParams.get("q") ?? "");
+  const before = computed(() => route().searchParams.get("before"));
+  const openId = computed(() => route().searchParams.get("photo"));
+  const hasPhotos = computed(() => !["albums", "account", "backup"].includes(view().kind));
+  const query = computed(() => filterQuery(view(), q()));
+
+  // Counts change with every edit, the photo list only when it has to be re-read.
+  const version = signal(0);
+  const counts = signal(0);
+  const refresh = () => version.update((v) => v + 1);
+  const recount = () => counts.update((v) => v + 1);
+  const either = () => version() + counts();
+
+  const feed = createFeed<Photo>(
+    () => (hasPhotos() ? `/api/photos?${query()}${before() ? `&before=${encodeURIComponent(before()!)}` : ""}` : null),
+    version,
+  );
+  const summary = createResource<Summary>(() => "/api/summary", either);
+  const albums = createResource<Album[]>(() => "/api/albums", either);
+  const months = createResource<Month[]>(() => (hasPhotos() ? `/api/months?${query()}` : null), either);
+  const albumId = computed(() => {
+    const v = view();
+    return v.kind === "album" ? v.value : null;
+  });
+  const album = computed(() => albums()?.find((a) => a.id === albumId()));
+
+  const selected = signal<ReadonlySet<string>>(new Set());
+  effect(() => {
+    route().pathname;
+    q();
+    before();
+    untracked(() => selected.set(new Set()));
+  });
+
+  const attempt = async (run: () => Promise<unknown>) => {
+    try {
+      await run();
+    } catch (err) {
+      toast((err as Error).message);
+    }
+  };
+
+  /** Photos that no longer belong in the current view disappear from it. */
+  const leaves = (op: BulkAction) =>
+    op.action === "trash" || op.action === "restore" || op.action === "delete" || op.action === "album-remove" ||
+    (op.action === "unfavorite" && view().kind === "favorites");
+
+  const apply = (ids: string[], op: BulkAction, done?: string, undo?: () => void) =>
+    attempt(async () => {
+      await bulk(ids, op);
+      const set = new Set(ids);
+      batch(() => {
+        const open = openId();
+        if (open && set.has(open) && leaves(op)) {
+          const list = feed.photos();
+          const i = list.findIndex((p) => p.id === open);
+          const neighbour = list[i + 1] ?? list[i - 1];
+          if (neighbour) show(neighbour.id, true);
+          else close();
+        }
+        feed.update((photos) =>
+          leaves(op)
+            ? photos.filter((p) => !set.has(p.id))
+            : photos.map((p) => {
+                if (!set.has(p.id)) return p;
+                if (op.action === "favorite" || op.action === "unfavorite") return { ...p, favorite: op.action === "favorite" };
+                if (op.action === "tag") return { ...p, tags: [...new Set([...p.tags, op.tag.toLowerCase()])] };
+                return p;
+              }),
+        );
+        selected.set(new Set());
+        recount();
+      });
+      if (done) toast(done, undo);
+    });
+
+  const trash = (ids: string[]) =>
+    apply(ids, { action: "trash" }, `${plural(ids.length, "item")} moved to trash`, () => void apply(ids, { action: "restore" }).then(refresh));
+  const restore = (ids: string[]) => apply(ids, { action: "restore" }, `${plural(ids.length, "item")} restored`);
+  const favorite = (ids: string[], on: boolean) => apply(ids, { action: on ? "favorite" : "unfavorite" });
+  const removeFromAlbum = (ids: string[], id: string) =>
+    apply(ids, { action: "album-remove", albumId: id }, `${plural(ids.length, "item")} removed from the album`);
+
+  const destroy = async (ids: string[]) => {
+    const sure = await askConfirm({
+      title: `Delete ${plural(ids.length, "item")} permanently?`,
+      body: "The original files will be erased from storage. This can’t be undone.",
+      confirm: "Delete permanently",
+    });
+    if (sure) await apply(ids, { action: "delete" }, "Deleted permanently");
+  };
+  const tag = async (ids: string[]) => {
+    const name = await askText({
+      title: `Add a tag to ${plural(ids.length, "item")}`, label: "Tag", submit: "Add tag", maxLength: 50,
+      suggestions: summary()?.tags.map((t) => t.tag),
+    });
+    if (name) await apply(ids, { action: "tag", tag: name });
+  };
+
+  // ---- Albums ----
+
+  const nameAlbum = async (title: string, submit: string) => {
+    const name = await askText({ title, label: "Name", submit });
+    return name ? send<Album>("POST", "/api/albums", { title: name }) : null;
+  };
+  const newAlbum = () =>
+    attempt(async () => {
+      const made = await nameAlbum("New album", "Create");
+      if (!made) return;
+      recount();
+      go(`/albums/${made.id}`);
+    });
+  const addToAlbum = (ids: string[]) =>
+    attempt(async () => {
+      const list = albums() ?? [];
+      const choice = list.length
+        ? await askChoice({ title: "Add to album", choices: list.map((a) => ({ id: a.id, label: a.title, note: String(a.count) })), other: "New album" })
+        : "other";
+      if (choice === null) return;
+      const target = choice === "other" ? await nameAlbum("Add to a new album", "Create and add") : list.find((a) => a.id === choice);
+      if (target) await apply(ids, { action: "album-add", albumId: target.id }, `${plural(ids.length, "item")} added to ${target.title}`);
+    });
+  const renameAlbum = (target: Album) =>
+    attempt(async () => {
+      const title = await askText({ title: "Rename album", label: "Name", initial: target.title, submit: "Rename" });
+      if (!title) return;
+      await send("PATCH", `/api/albums/${target.id}`, { title });
+      recount();
+    });
+  const deleteAlbum = (target: Album) =>
+    attempt(async () => {
+      const sure = await askConfirm({
+        title: `Delete “${target.title}”?`,
+        body: `The photos stay in your library.${target.shareToken ? " Its share link will stop working." : ""}`,
+        confirm: "Delete album",
+      });
+      if (!sure) return;
+      await send("DELETE", `/api/albums/${target.id}`);
+      recount();
+      go("/albums", { replace: true });
+    });
+  const setShared = async (target: Album, shared: boolean): Promise<Album> => {
+    const next = await send<Album>("PATCH", `/api/albums/${target.id}`, { shared });
+    recount();
+    return next;
+  };
+
+  // ---- The open photo ----
+
+  const index = computed(() => feed.photos().findIndex((p) => p.id === openId()));
+  // A photo opened from a bookmark may not be on a loaded page.
+  const lone = createResource<Photo>(() => (openId() && feed.loaded() && index() < 0 ? `/api/photos/${openId()}` : null), either);
+  const photo = computed(() => (openId() ? (feed.photos()[index()] ?? lone()) : null));
+  const show = (id: string, replace = false) => go(withQuery({ photo: id }), { replace });
+  const close = () => (canGoBack() ? back() : go(withQuery({ photo: null }), { replace: true }));
+
+  // Edits show at once and are sent one at a time, so a slow reply to an older one can never undo a newer one.
+  let saving: Promise<void> = Promise.resolve();
+  const save = (id: string, patch: Edit) => {
+    feed.update((photos) => {
+      const next = photos.map((p) => (p.id === id ? { ...p, ...patch } : p));
+      return patch.takenAt ? next.sort((a, b) => (a.takenAt < b.takenAt ? 1 : a.takenAt > b.takenAt ? -1 : 0)) : next;
+    });
+    saving = saving.then(async () => {
+      try {
+        await send("PATCH", `/api/photos/${id}`, patch);
+        recount();
+      } catch (err) {
+        toast(err instanceof ApiError && err.status === 0 ? "Not saved: no connection" : `Not saved: ${(err as Error).message}`);
+        refresh();
+      }
+    });
+  };
+
+  return {
+    user, view, q, before, openId, hasPhotos, feed, summary, albums, months, album, albumId, selected, refresh, recount, attempt,
+    trash, restore, favorite, removeFromAlbum, destroy, tag, newAlbum, addToAlbum, renameAlbum, deleteAlbum, setShared,
+    index, photo, show, close, save,
+  };
+}

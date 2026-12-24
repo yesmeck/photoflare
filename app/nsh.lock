@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "photoflare-native",
+      "version": "0.1.0",
+      "path": "ext/photoflare-native",
+      "module": "photoflare-native"
+    }
+  ]
+}

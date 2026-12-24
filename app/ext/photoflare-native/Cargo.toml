@@ -1,0 +1,53 @@
+[package]
+name = "photoflare-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+nsh-core = "0.9.0"
+
+# In a browser the page's own code does this work (web/host.ts).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+base64 = "0.23"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+jiff = "1"
+kamadak-exif = "0.6"
+serde_json = "1"
+sha2 = "0.11"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+rfd = "0.15"
+trash = "5"
+walkdir = "3"
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-context = "0.1"
+nsh-platform-android = "0.9.0"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+block2 = "0.6"
+nsh-platform-ios = "0.9.0"
+objc2 = "0.6"
+objc2-core-foundation = "0.3"
+objc2-foundation = "0.3"
+objc2-ui-kit = "0.3"
+tokio = { version = "1", features = ["sync"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[package.metadata.nsh.ios.infoPlist]
+NSPhotoLibraryUsageDescription = "Photoflare backs up your library and, when you ask it to, removes copies that are safely stored."
+
+[package.metadata.nsh.android]
+permissions = [
+  "READ_MEDIA_IMAGES",
+  "READ_MEDIA_VIDEO",
+  "READ_MEDIA_VISUAL_USER_SELECTED",
+  # Without it Android strips the location out of every file it hands over.
+  "ACCESS_MEDIA_LOCATION",
+  { name = "READ_EXTERNAL_STORAGE", maxSdkVersion = 32 },
+]

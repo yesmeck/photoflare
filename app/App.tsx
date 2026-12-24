@@ -1,0 +1,85 @@
+import { mount, signal, UrlScheme, View } from "nsh";
+import { Window } from "nsh/desktop";
+
+import type { User } from "../src/shared";
+import { loadConnection, request, send, setConnection, setSignedOutHandler } from "./src/api";
+import { forgetDevice } from "./src/device";
+import { Main } from "./src/main";
+import { isWeb, restart, route } from "./src/route";
+import { SharedAlbum } from "./src/shared-album";
+import { Approve, Connect, Join, SignIn } from "./src/signin";
+import { Button, Empty, Questions, Toasts } from "./src/ui";
+
+/** The link that brings an approved connection back from the browser. */
+const link = signal<string | null>(null);
+if (!isWeb) UrlScheme.on("open", ({ url }) => link.set(url));
+
+function Gate(props: { joining?: string }) {
+  const user = signal<User | null | undefined>(undefined);
+  const error = signal("");
+  const load = async () => {
+    error.set("");
+    try {
+      await loadConnection();
+      user.set((await request<{ user: User | null }>("/api/session")).user);
+    } catch (err) {
+      if (user() !== null) error.set((err as Error).message);
+    }
+  };
+  const leave = async () => {
+    if (!isWeb) {
+      await forgetDevice();
+      await setConnection(null);
+    }
+    restart();
+    user.set(null);
+  };
+  setSignedOutHandler(() => void leave());
+  const signOut = async () => {
+    // Disconnected here even when the server can't be told; it can then be done from the browser.
+    await (isWeb ? send("POST", "/api/logout") : send("DELETE", "/api/devices/current")).catch(() => {});
+    await leave();
+  };
+  void load();
+  return (
+    <If
+      when={!error()}
+      else={
+        <Empty title="Photoflare didn’t load" body={error()}>
+          <Button label="Try again" onPress={() => void load()} />
+        </Empty>
+      }
+    >
+      <If when={!props.joining} else={<Join token={props.joining!} onDone={() => void load()} />}>
+        <If when={user() === null}>{isWeb ? <SignIn onDone={() => void load()} /> : <Connect onDone={() => void load()} link={link} />}</If>
+        {/* Made anew for another person, so nothing of one library survives into the next. */}
+        <Each of={user() ? [user()!] : []} key={(u) => u.id}>
+          {(u) => (
+            <If when={route().pathname !== "/connect"} else={<Approve userName={u().name} />}>
+              <Main user={u()} onUserChange={() => void load()} onSignOut={() => void signOut()} />
+            </If>
+          )}
+        </Each>
+      </If>
+    </If>
+  );
+}
+
+function App() {
+  const part = (n: number) => route().pathname.split("/")[n];
+  return (
+    <View class="flex-1 bg-background">
+      <If when={part(1) === "s" && part(2)} else={<Gate joining={part(1) === "join" ? part(2) : undefined} />}>
+        <SharedAlbum token={part(2)!} />
+      </If>
+      <Toasts />
+      <Questions />
+    </View>
+  );
+}
+
+mount(() => (
+  <Window id="main">
+    <App />
+  </Window>
+));

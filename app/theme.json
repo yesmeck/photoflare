@@ -1,0 +1,19 @@
+{
+  "cssVars": {
+    "theme": { "radius": 8 },
+    "light": {
+      "background": "#f4f5f3", "foreground": "#1a1d1b", "card": "#ffffff", "card-foreground": "#1a1d1b",
+      "popover": "#ffffff", "popover-foreground": "#1a1d1b", "primary": "#c03a20", "primary-foreground": "#ffffff",
+      "secondary": "#ffffff", "secondary-foreground": "#1a1d1b", "muted": "#e5e8e4", "muted-foreground": "#5c645f",
+      "accent": "#e5e8e4", "accent-foreground": "#1a1d1b", "destructive": "#c03a20", "border": "#d5d9d4", "input": "#d5d9d4", "ring": "#c03a20",
+      "stage": "#131514", "stage-raised": "#1f2221", "stage-well": "#272b29", "stage-line": "#333835", "stage-foreground": "#eceeeb", "stage-muted": "#9aa29d", "stage-primary": "#f0694e"
+    },
+    "dark": {
+      "background": "#131514", "foreground": "#eceeeb", "card": "#1f2221", "card-foreground": "#eceeeb",
+      "popover": "#1f2221", "popover-foreground": "#eceeeb", "primary": "#f0694e", "primary-foreground": "#1b0a06",
+      "secondary": "#1f2221", "secondary-foreground": "#eceeeb", "muted": "#272b29", "muted-foreground": "#9aa29d",
+      "accent": "#272b29", "accent-foreground": "#eceeeb", "destructive": "#f0694e", "border": "#333835", "input": "#333835", "ring": "#f0694e",
+      "stage": "#131514", "stage-raised": "#1f2221", "stage-well": "#272b29", "stage-line": "#333835", "stage-foreground": "#eceeeb", "stage-muted": "#9aa29d", "stage-primary": "#f0694e"
+    }
+  }
+}

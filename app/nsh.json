@@ -1,0 +1,13 @@
+{
+  "name": "Photoflare",
+  "id": "com.yesmeck.photoflare",
+  "version": "1.0.0",
+  "build": 1,
+  "icon": "assets/icon.png",
+  "theme": "theme.json",
+  "appearance": "system",
+  "schemes": ["photoflare"],
+  "window": { "title": "Photoflare", "defaultSize": { "width": 1240, "height": 820 }, "minSize": { "width": 380, "height": 520 } },
+  "web": { "base": "/", "host": "./web/host.js" },
+  "dependencies": { "photoflare-native": { "path": "ext/photoflare-native" } }
+}

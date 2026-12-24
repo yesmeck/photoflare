@@ -1,0 +1,100 @@
+/** What the app asks of the browser it runs in: passkeys, and reading the files people hand it. */
+import { ACCEPT, filesFromDrop, ingest, mimeOf } from "./ingest";
+import { addPasskey, signIn } from "./passkey";
+
+interface Player {
+  hostEvent(name: string, payload: unknown): void;
+}
+interface FileRef {
+  ref: string;
+  name: string;
+  supported: boolean;
+}
+
+/** The app only gets a file's name and a reference; the bytes stay here. Kept until uploaded, so a failure can be retried. */
+const files = new Map<string, File>();
+const keep = (list: File[]): FileRef[] =>
+  list.map((file) => {
+    const ref = crypto.randomUUID();
+    const supported = mimeOf(file) !== null;
+    if (supported) files.set(ref, file);
+    return { ref, name: file.name, supported };
+  });
+
+function pick(): Promise<FileRef[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.accept = ACCEPT;
+    input.id = "file-picker";
+    input.hidden = true;
+    const finish = (list: File[]) => {
+      input.remove();
+      resolve(keep(list));
+    };
+    input.addEventListener("change", () => finish([...(input.files ?? [])]));
+    input.addEventListener("cancel", () => finish([]));
+    document.getElementById("file-picker")?.remove();
+    document.body.append(input);
+    input.click();
+  });
+}
+
+async function upload({ ref }: { ref: string }) {
+  const file = files.get(ref);
+  if (!file) throw new Error("Choose this file again");
+  const result = await ingest(file);
+  files.delete(ref);
+  return { id: result.status === "added" ? result.photo.id : result.id, duplicate: result.status === "duplicate" };
+}
+
+function download(url: string) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "";
+  link.click();
+}
+
+let busy = false;
+addEventListener("beforeunload", (e) => busy && e.preventDefault());
+
+const functions = new Map<string, (args: never) => unknown>([
+  ["origin", () => location.origin],
+  ["back", () => history.back()],
+  ["passkey.signIn", signIn],
+  ["passkey.add", (invite: { token: string; name: string } | null) => addPasskey(invite ?? undefined)],
+  ["files.pick", pick],
+  ["files.upload", upload],
+  ["download", download],
+  ["busy", (on: boolean) => void (busy = on)],
+]);
+
+export function createHost(player: Player) {
+  let depth = 0;
+  const over = (on: boolean) => player.hostEvent("files.drag", on);
+  const carriesFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false;
+  // Caught before the app's own views, which couldn't open a dropped folder.
+  const listen = (name: "dragenter" | "dragover" | "dragleave" | "drop", run: (e: DragEvent) => void) =>
+    addEventListener(name, (e) => {
+      if (!carriesFiles(e)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      run(e);
+    }, { capture: true });
+  listen("dragenter", () => depth++ === 0 && over(true));
+  listen("dragover", () => {});
+  listen("dragleave", () => --depth <= 0 && ((depth = 0), over(false)));
+  listen("drop", (e) => {
+    depth = 0;
+    over(false);
+    void filesFromDrop(e.dataTransfer!).then((list) => player.hostEvent("files.drop", keep(list)));
+  });
+  return {
+    call(name: string, args: unknown) {
+      const run = functions.get(name);
+      if (!run) throw new Error(`no host function ${name}`);
+      return run(args as never);
+    },
+  };
+}
