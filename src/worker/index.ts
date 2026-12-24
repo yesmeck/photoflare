@@ -6,8 +6,10 @@ import * as auth from "./auth";
 import * as contents from "./contents";
 import * as contributors from "./contributors";
 import * as devices from "./devices";
+import { setupState } from "./installation";
 import * as library from "./library";
 import { serveMedia } from "./media";
+import * as passwords from "./passwords";
 import * as people from "./people";
 import * as similar from "./similar";
 import * as sources from "./sources";
@@ -31,8 +33,10 @@ const whoIs = async (c: Context<auth.AppEnv>): Promise<auth.Session | null> => {
   return bearer ? devices.findDevice(c.env, "token", bearer) : auth.getSession(c);
 };
 
-const limitSignIns = async (c: Context<auth.AppEnv>) => {
-  const { success } = await c.env.LOGIN_LIMIT.limit({ key: c.req.header("cf-connecting-ip") ?? "local" });
+/** Per network address, and per network for IPv6, where one connection has countless addresses. `what` is counted apart. */
+const limitSignIns = async (c: Context<auth.AppEnv>, what = "") => {
+  const ip = c.req.header("cf-connecting-ip") ?? "local";
+  const { success } = await c.env.LOGIN_LIMIT.limit({ key: what + auth.networkOf(ip) });
   if (!success) throw new HTTPException(429, { message: "Too many attempts. Wait a minute and try again." });
 };
 
@@ -70,7 +74,8 @@ app.use(async (c, next) => {
 app.get("/api/session", async (c) => {
   const user = await whoIs(c);
   if (user?.deviceId) c.executionCtx.waitUntil(devices.touch(c.env, user.deviceId));
-  return c.json({ user: user && { id: user.id, name: user.name, isAdmin: user.isAdmin } });
+  if (user) return c.json({ user: { id: user.id, name: user.name, isAdmin: user.isAdmin } });
+  return c.json({ user: null, setup: await setupState(c.env) });
 });
 
 /** Public, because the sign-in page has to say where someone's passkey may be from. */
@@ -87,14 +92,41 @@ app.post("/api/auth/login/verify", async (c) => {
   return c.json({ ok: true });
 });
 
+/** What the browser needs to turn a password into a key; the same answer whether or not the username exists. */
+app.post("/api/auth/password/options", async (c) => {
+  await limitSignIns(c, "password options ");
+  return c.json(await passwords.recipe(c, validate.username(validate.object(await c.req.json()).username)));
+});
+
+app.post("/api/auth/password/verify", async (c) => {
+  await limitSignIns(c, "password ");
+  const b = validate.object(await c.req.json());
+  await passwords.signIn(c, validate.username(b.username), validate.passwordKey(b.key));
+  return c.json({ ok: true });
+});
+
+/** Joining with a password, or setting a new one, by a link. Without a link it is the first person here. */
+app.post("/api/auth/password/join", async (c) => {
+  await limitSignIns(c, "password ");
+  const b = validate.object(await c.req.json());
+  const name = validate.text(b.name, "name", 60);
+  if (b.first === true) await passwords.claim(c, name, validate.newPassword(b));
+  else await passwords.join(c, validate.text(b.token, "token", 100), name, validate.newPassword(b));
+  return c.json({ ok: true });
+});
+
 app.get("/api/invites/:token", async (c) => {
   const invite = await auth.findInvite(c.env, c.req.param("token"));
-  return c.json({ name: invite.name, enrolled: invite.enrolled === 1 });
+  return c.json({ name: invite.name, enrolled: invite.enrolled === 1, username: invite.username });
 });
 
 /** A link's token decides whose passkey this will be; without one it is the signed-in user's. */
 app.post("/api/auth/register/options", async (c) => {
   const b = validate.object(await c.req.json());
+  if (b.first === true) {
+    await limitSignIns(c);
+    return c.json(await auth.registrationOptions(c, { first: true, name: validate.text(b.name, "name", 60) }));
+  }
   if (b.token !== undefined) {
     const by = { token: validate.text(b.token, "token", 100), name: validate.text(b.name, "name", 60) };
     return c.json(await auth.registrationOptions(c, by));
@@ -427,8 +459,37 @@ app.patch("/api/account", async (c) => {
 
 app.delete("/api/account/passkeys/:id", async (c) => {
   if (!(await people.removePasskey(c.env, c.var.user.id, c.req.param("id")))) {
-    throw new HTTPException(409, { message: "Add another passkey before removing this one." });
+    throw new HTTPException(409, { message: "Add another passkey or a password before removing this one." });
   }
+  return c.json({ ok: true });
+});
+
+/** Signing in again with a passkey, as this person, before changing something that matters. */
+app.post("/api/account/confirm/options", async (c) => {
+  await limitSignIns(c);
+  return c.json(await auth.loginOptions(c, c.var.user));
+});
+
+app.post("/api/account/confirm/verify", async (c) => {
+  const b = validate.object(await c.req.json());
+  await auth.finishLogin(c, validate.credential(b.response), c.var.user);
+  return c.json({ ok: true });
+});
+
+app.get("/api/account/password", async (c) => c.json(await passwords.info(c.env, c.var.user)));
+
+const currentKey = (b: Record<string, unknown>) => (b.currentKey == null ? null : validate.passwordKey(b.currentKey));
+
+app.put("/api/account/password", async (c) => {
+  await limitSignIns(c, "password ");
+  const b = validate.object(await c.req.json());
+  await passwords.change(c, validate.newPassword(b), currentKey(b));
+  return c.json({ ok: true });
+});
+
+app.delete("/api/account/password", async (c) => {
+  await limitSignIns(c, "password ");
+  await passwords.remove(c, currentKey(validate.object(await c.req.json())));
   return c.json({ ok: true });
 });
 
@@ -472,10 +533,10 @@ app.delete("/api/people/invites/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-/** For someone who lost every device: a link that adds a new passkey to their account. */
+/** For someone who lost every way in: a link with which they add a passkey or set a new password. The admin sets neither. */
 app.post("/api/people/:id/link", async (c) => {
   const person = (await people.findPerson(c.env, c.req.param("id"))) ?? notFound();
-  return c.json({ token: await auth.createInvite(c.env, person.name, person.id) }, 201);
+  return c.json({ token: await auth.createInvite(c.env, person.name, person.id, undefined, true) }, 201);
 });
 
 app.patch("/api/people/:id", async (c) => {

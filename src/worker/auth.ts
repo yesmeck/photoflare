@@ -1,4 +1,4 @@
-/** Passkeys, sessions, and the one-time links that let someone register a passkey. */
+/** Passkeys, sessions, and the one-time links that let someone in. Passwords are in passwords.ts. */
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -13,6 +13,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
 import { INVITE_DAYS, MOVE_MINUTES, type User } from "../shared";
 import { addresses, otherAddress, requireKnown } from "./addresses";
+import { CLAIMABLE, notClaimable, setupState } from "./installation";
 
 const SESSION = "photos_session";
 const CHALLENGE = "photos_challenge";
@@ -21,9 +22,11 @@ const SESSION_DAYS = 90;
 const CHALLENGE_MINUTES = 5;
 
 export interface Session extends User {
-  /** What this session signed in with: a passkey in a browser, or a connected app. */
+  /** What this session signed in with: a passkey in a browser, or a connected app. Neither: a password. */
   passkeyId: string | null;
   deviceId: string | null;
+  /** Unix ms; 0 for an app, which can't manage the account anyway. */
+  signedInAt: number;
 }
 export type AppEnv = { Bindings: Env; Variables: { user: Session } };
 type Ctx = Context<AppEnv>;
@@ -40,7 +43,17 @@ export async function hashToken(token: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-const cookieOptions = (c: Ctx) =>
+/** An IPv4 address, or the first half of an IPv6 one. */
+export function networkOf(ip: string): string {
+  if (!ip.includes(":") || /^::ffff:[\d.]+$/i.test(ip)) return ip;
+  const [head = "", tail] = ip.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  return groups.slice(0, 4).join(":");
+}
+
+export const cookieOptions = (c: Ctx) =>
   ({ path: "/", httpOnly: true, sameSite: "Strict", secure: new URL(c.req.url).protocol === "https:" }) as const;
 
 /** The site as the browser sees it. The cross-site check has already tied `Origin` to this host. */
@@ -50,33 +63,51 @@ function relyingParty(c: Ctx): { origin: string; id: string } {
   return { origin, id: new URL(origin).hostname };
 }
 
+export const requireKnownAddress = (c: Ctx): void => void relyingParty(c);
+
 // ---- Sessions ----
 
 export async function getSession(c: Ctx): Promise<Session | null> {
   const token = getCookie(c, SESSION);
   if (!token) return null;
   const row = await c.env.DB.prepare(
-    `SELECT u.id, u.name, u.is_admin, s.passkey_id FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = ? AND s.expires_at > ? AND u.status = 'active'`,
+    `SELECT u.id, u.name, u.is_admin, s.passkey_id, s.expires_at FROM (
+       SELECT user_id, passkey_id, expires_at FROM sessions WHERE token_hash = ?1
+       UNION ALL SELECT user_id, NULL, expires_at FROM password_sessions WHERE token_hash = ?1
+     ) s JOIN users u ON u.id = s.user_id WHERE s.expires_at > ?2 AND u.status = 'active'`,
   )
     .bind(await hashToken(token), Date.now())
-    .first<{ id: string; name: string; is_admin: number; passkey_id: string }>();
-  return row && { id: row.id, name: row.name, isAdmin: row.is_admin === 1, passkeyId: row.passkey_id, deviceId: null };
+    .first<{ id: string; name: string; is_admin: number; passkey_id: string | null; expires_at: number }>();
+  return row && {
+    id: row.id, name: row.name, isAdmin: row.is_admin === 1, passkeyId: row.passkey_id, deviceId: null,
+    signedInAt: row.expires_at - SESSION_DAYS * DAY,
+  };
 }
 
-async function startSession(c: Ctx, userId: string, passkeyId: string): Promise<void> {
+/** What this browser's session is stored under; it may not exist. */
+export const sessionHash = (c: Ctx) => hashToken(getCookie(c, SESSION) ?? "");
+
+const endSessions = (env: Env, hash: string) => [
+  env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(hash),
+  env.DB.prepare("DELETE FROM password_sessions WHERE token_hash = ?").bind(hash),
+];
+
+/** Takes the place of the session this browser had. Without a passkey it is one that signed in with a password. */
+export async function startSession(c: Ctx, userId: string, passkeyId: string | null): Promise<void> {
   const token = randomToken();
-  await c.env.DB.prepare("INSERT INTO sessions (token_hash, user_id, passkey_id, expires_at) VALUES (?, ?, ?, ?)")
-    .bind(await hashToken(token), userId, passkeyId, Date.now() + SESSION_DAYS * DAY)
-    .run();
+  const hash = await hashToken(token);
+  const expires = Date.now() + SESSION_DAYS * DAY;
+  await c.env.DB.batch([
+    ...endSessions(c.env, await sessionHash(c)),
+    passkeyId === null
+      ? c.env.DB.prepare("INSERT INTO password_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)").bind(hash, userId, expires)
+      : c.env.DB.prepare("INSERT INTO sessions (token_hash, user_id, passkey_id, expires_at) VALUES (?, ?, ?, ?)").bind(hash, userId, passkeyId, expires),
+  ]);
   setCookie(c, SESSION, token, { ...cookieOptions(c), maxAge: (SESSION_DAYS * DAY) / 1000 });
 }
 
 export async function endSession(c: Ctx): Promise<void> {
-  const token = getCookie(c, SESSION);
-  if (token) {
-    await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await hashToken(token)).run();
-  }
+  if (getCookie(c, SESSION)) await c.env.DB.batch(endSessions(c.env, await sessionHash(c)));
   deleteCookie(c, SESSION, { path: "/" });
 }
 
@@ -110,22 +141,28 @@ async function takeChallenge(c: Ctx): Promise<Challenge> {
 
 // ---- Signing in ----
 
-export async function loginOptions(c: Ctx) {
-  const options = await generateAuthenticationOptions({ rpID: relyingParty(c).id, userVerification: "required" });
-  await saveChallenge(c, { challenge: options.challenge, user_id: null, invite_hash: null, name: null });
+/** With `user`, for someone who is signed in to show once more that it's them. Then only their own passkeys will do. */
+export async function loginOptions(c: Ctx, user: User | null = null) {
+  const { results } = await c.env.DB.prepare("SELECT id, transports FROM passkeys WHERE user_id = ?").bind(user?.id ?? "").all<{ id: string; transports: string }>();
+  const options = await generateAuthenticationOptions({
+    rpID: relyingParty(c).id,
+    userVerification: "required",
+    allowCredentials: user ? results.map((p) => ({ id: p.id, transports: JSON.parse(p.transports) as AuthenticatorTransport[] })) : undefined,
+  });
+  await saveChallenge(c, { challenge: options.challenge, user_id: user?.id ?? null, invite_hash: null, name: null });
   return options;
 }
 
-export async function finishLogin(c: Ctx, response: AuthenticationResponseJSON): Promise<void> {
-  const refuse = () => fail(401, "That passkey isn’t registered here, or access was removed.");
+export async function finishLogin(c: Ctx, response: AuthenticationResponseJSON, user: User | null = null): Promise<void> {
+  const refuse = () => fail(user ? 403 : 401, "That passkey isn’t registered here, or access was removed.");
   const expected = await takeChallenge(c);
-  if (expected.user_id !== null) return refuse();
+  if (expected.user_id !== (user?.id ?? null)) return refuse();
   const passkey = await c.env.DB.prepare(
     `SELECT p.* FROM passkeys p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND u.status = 'active'`,
   )
     .bind(String(response.id))
     .first<{ id: string; user_id: string; public_key: ArrayBuffer | number[]; counter: number; transports: string }>();
-  if (!passkey) return refuse();
+  if (!passkey || (user && passkey.user_id !== user.id)) return refuse();
 
   const rp = relyingParty(c);
   const result = await verifyAuthenticationResponse({
@@ -153,17 +190,18 @@ export async function finishLogin(c: Ctx, response: AuthenticationResponseJSON):
 
 // ---- One-time links ----
 
-/** With a `userId` the link adds a passkey to that account, otherwise it creates a new one. */
+/** With a `userId` the link lets that person into their account, otherwise it creates a new one. */
 export async function createInvite(
   env: Env,
   name: string,
   userId: string | null,
   // Links into an existing account are handed over right away, so they live for a day rather than a week.
   lifetime = (userId ? 1 : INVITE_DAYS) * DAY,
+  byAdmin = false,
 ): Promise<string> {
   const token = randomToken();
-  await env.DB.prepare("INSERT INTO invites (token_hash, user_id, name, expires_at) VALUES (?, ?, ?, ?)")
-    .bind(await hashToken(token), userId, name, Date.now() + lifetime)
+  await env.DB.prepare("INSERT INTO invites (token_hash, user_id, name, expires_at, by_admin) VALUES (?, ?, ?, ?, ?)")
+    .bind(await hashToken(token), userId, name, Date.now() + lifetime, byAdmin ? 1 : 0)
     .run();
   return token;
 }
@@ -179,39 +217,97 @@ interface Invite {
   token_hash: string;
   user_id: string | null;
   name: string;
-  /** The account already has a passkey, so this link only adds a device. */
+  /** Someone can already sign in to the account, so this link only adds another way. */
   enrolled: number;
+  username: string | null;
+  /** The admin made it, for someone else's account. */
+  by_admin: number;
 }
 
 export async function findInvite(env: Env, token: string): Promise<Invite> {
   const invite = await env.DB.prepare(
-    `SELECT i.token_hash, i.user_id, coalesce(u.name, i.name) AS name,
-       EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = i.user_id) AS enrolled
-     FROM invites i LEFT JOIN users u ON u.id = i.user_id
+    `SELECT i.token_hash, i.user_id, coalesce(u.name, i.name) AS name, i.by_admin, w.username,
+       w.user_id IS NOT NULL OR EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = i.user_id) AS enrolled
+     FROM invites i LEFT JOIN users u ON u.id = i.user_id LEFT JOIN passwords w ON w.user_id = i.user_id
      WHERE i.token_hash = ? AND i.expires_at > ? AND (i.user_id IS NULL OR u.status = 'active')`,
   )
     .bind(await hashToken(token), Date.now())
     .first<Invite>();
-  return invite ?? fail(404, "This link has expired or was already used. Ask for a new one.");
+  return invite ?? usedLink();
+}
+
+const usedLink = (): never => fail(404, "This link has expired or was already used. Ask for a new one.");
+
+/** Otherwise a link someone was sent could quietly swap their library for the sender's. */
+export async function joinable(c: Ctx, invite: Invite): Promise<void> {
+  const here = await getSession(c);
+  if (invite.user_id && here && here.id !== invite.user_id) {
+    fail(409, `You’re signed in as ${here.name} here, and this link is for another account. Sign out first if it’s yours.`);
+  }
+}
+
+/**
+ * Lets someone in with their first passkey or password on this device. One transaction, and every step depends on
+ * `live`, what gives them the right to: two people racing for one link, or for a new installation, can't both win.
+ */
+export async function redeem(
+  c: Ctx,
+  by: {
+    userId: string;
+    name: string;
+    live: { sql: string; values: unknown[] };
+    /** What has to happen before `credential`, which has to depend on `live` too. */
+    first: D1PreparedStatement[];
+    credential: D1PreparedStatement;
+    passkeyId: string | null;
+    /** The hash of the link's token, if there is one. */
+    token: string | null;
+    refuse?: () => never;
+  },
+): Promise<void> {
+  const { env } = c;
+  const { userId, name, live } = by;
+  const created = by.token
+    ? [env.DB.prepare(`INSERT OR IGNORE INTO users (id, name, created_at) SELECT ?, ?, ? ${live.sql} AND user_id IS NULL`).bind(userId, name, Date.now(), ...live.values)]
+    : [];
+  // A replaced password takes the other links into the account along.
+  const used = by.token
+    ? [env.DB.prepare(`DELETE FROM invites WHERE token_hash = ?1${by.passkeyId === null ? " OR user_id = (SELECT user_id FROM invites WHERE token_hash = ?1)" : ""}`).bind(by.token)]
+    : [];
+  const before = [
+    ...created,
+    env.DB.prepare(
+      `UPDATE users SET name = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id)
+       AND NOT EXISTS (SELECT 1 FROM passwords WHERE user_id = users.id) AND EXISTS (SELECT 1 ${live.sql})`,
+    ).bind(name, userId, ...live.values),
+    ...by.first,
+  ];
+  const results = await env.DB.batch([...before, by.credential, ...used]);
+  if (results[before.length]!.meta.changes === 0) return (by.refuse ?? usedLink)();
+  await startSession(c, userId, by.passkeyId);
 }
 
 // ---- Registering a passkey ----
 
-/** Either an invite link or the signed-in user decides which account the passkey belongs to. */
-export async function registrationOptions(c: Ctx, by: { token: string; name: string } | { user: User }) {
+/** Stands in for a link's hash while the first person makes the admin's account. */
+const FIRST = "first";
+
+/** A link, being the first person here, or being signed in decides which account the passkey belongs to. */
+export async function registrationOptions(c: Ctx, by: { token: string; name: string } | { first: true; name: string } | { user: User }) {
   let userId: string;
   let name: string;
   let inviteHash: string | null = null;
   if ("user" in by) {
     userId = by.user.id;
     name = by.user.name;
+  } else if ("first" in by) {
+    if ((await setupState(c.env)) !== "open") return notClaimable();
+    userId = "owner";
+    name = by.name;
+    inviteHash = FIRST;
   } else {
     const invite = await findInvite(c.env, by.token);
-    // Otherwise a link someone was sent could quietly swap their library for the sender's.
-    const here = await getSession(c);
-    if (invite.user_id && here && here.id !== invite.user_id) {
-      return fail(409, `You’re signed in as ${here.name} here, and this link is for another account. Sign out first if it’s yours.`);
-    }
+    await joinable(c, invite);
     userId = invite.user_id ?? crypto.randomUUID();
     name = invite.enrolled ? invite.name : by.name;
     inviteHash = invite.token_hash;
@@ -260,24 +356,22 @@ export async function finishRegistration(
   const now = Date.now();
   const place = addresses(c.env).length > 1 ? `${label} at ${new URL(rp.origin).host}` : label;
   const passkey = [credential.id, userId, credential.publicKey, credential.counter, JSON.stringify(credential.transports ?? []), place, now];
-  const insert = "INSERT INTO passkeys (id, user_id, public_key, counter, transports, label, created_at) SELECT ?, ?, ?, ?, ?, ?, ?";
+  // Its owner should be able to tell when it was the admin's link that let a passkey in.
+  const insert = (label = "?") =>
+    `INSERT INTO passkeys (id, user_id, public_key, counter, transports, label, created_at) SELECT ?, ?, ?, ?, ?, ${label}, ?`;
 
   if (!expected.invite_hash) {
-    await c.env.DB.prepare(insert).bind(...passkey).run();
+    await c.env.DB.prepare(insert()).bind(...passkey).run();
     return;
   }
-  // One transaction, and every step depends on the invite still existing: two people racing for one link can't both win.
-  const live = "FROM invites WHERE token_hash = ? AND expires_at > ?";
-  const [, , added] = await c.env.DB.batch([
-    c.env.DB.prepare(`INSERT OR IGNORE INTO users (id, name, created_at) SELECT ?, ?, ? ${live} AND user_id IS NULL`)
-      .bind(userId, expected.name, now, expected.invite_hash, now),
-    c.env.DB.prepare(
-      `UPDATE users SET name = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id)
-       AND EXISTS (SELECT 1 ${live})`,
-    ).bind(expected.name, userId, expected.invite_hash, now),
-    c.env.DB.prepare(`${insert} ${live}`).bind(...passkey, expected.invite_hash, now),
-    c.env.DB.prepare("DELETE FROM invites WHERE token_hash = ?").bind(expected.invite_hash),
-  ]);
-  if (added!.meta.changes === 0) return fail(404, "This link has expired or was already used. Ask for a new one.");
-  await startSession(c, userId, credential.id);
+  const first = expected.invite_hash === FIRST;
+  const live = first
+    ? { sql: CLAIMABLE, values: [now] }
+    : { sql: "FROM invites WHERE token_hash = ? AND expires_at > ?", values: [expected.invite_hash, now] };
+  await redeem(c, {
+    userId, name: expected.name ?? "", live, first: [], passkeyId: credential.id,
+    credential: c.env.DB.prepare(`${insert(first ? "?" : "? || CASE WHEN by_admin = 1 AND user_id IS NOT NULL THEN ' (link from the admin)' ELSE '' END")} ${live.sql}`).bind(...passkey, ...live.values),
+    token: first ? null : expected.invite_hash,
+    refuse: first ? notClaimable : undefined,
+  });
 }

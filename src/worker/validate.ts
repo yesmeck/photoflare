@@ -1,6 +1,6 @@
 import { HTTPException } from "hono/http-exception";
 import {
-  MAX_BULK, MAX_FINGERPRINTS, MAX_STORED, MAX_ZOOM, MIMES, type Area, type BulkAction, type Fingerprint, type NewPhoto,
+  MAX_BULK, MAX_FINGERPRINTS, MAX_STORED, MAX_ZOOM, MIMES, USERNAME, USERNAME_RULE, type Area, type BulkAction, type Fingerprint, type NewPhoto,
 } from "../shared";
 
 const bad = (message: string): never => {
@@ -152,3 +152,15 @@ export function credential<T extends { id: string; response: object }>(value: un
   text(b.id, "id", 2000);
   return b as unknown as T;
 }
+
+export function username(value: unknown): string {
+  const name = text(value, "Username", 60).toLowerCase();
+  return USERNAME.test(name) ? name : bad(USERNAME_RULE);
+}
+
+/** What a browser made of a password, never the password itself. */
+export const passwordKey = (value: unknown): string => sha256(value, "key");
+
+export const newPassword = (b: Record<string, unknown>) => ({
+  username: username(b.username), key: passwordKey(b.key), kdf: text(b.kdf, "kdf", 100),
+});

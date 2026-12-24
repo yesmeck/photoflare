@@ -36,7 +36,7 @@ describe("moving to another address", () => {
     const photo = await owner.upload("a");
     const token = await move(owner);
     const there = at(NEW);
-    expect(await there.json(`/api/invites/${token}`)).toEqual({ name: "Ada", enrolled: true });
+    expect(await there.json(`/api/invites/${token}`)).toEqual({ name: "Ada", enrolled: true, username: null });
     const second = await made(NEW);
     expect((await second.register(there, { token, name: "Someone else" })).status).toBe(200);
     expect(await whoami(there)).toBe("owner");
