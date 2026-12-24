@@ -40,7 +40,35 @@ export interface NewPhoto {
   exposure: string | null;
   /** False when `takenAt` is only the file's own time, because nothing recorded when it was taken. Older apps don't say. */
   dateKnown?: boolean | null;
+  /** True when the app looked for a location in this type of file, whether or not it found one. */
+  placeRead?: boolean;
 }
+
+/** West, south, east, north, in degrees. West is greater than east when it reaches across the 180th meridian. */
+export type Area = [west: number, south: number, east: number, north: number];
+
+/** Where photos were taken. */
+export interface Places {
+  located: number;
+  /** Holds every located photo; null without any. */
+  area: Area | null;
+  /** Photos without a location whose files can still be searched for one. */
+  unread: number;
+  attribution: string;
+}
+
+/** Photos close together on the map. */
+export interface Cluster {
+  lat: number;
+  lon: number;
+  count: number;
+  coverId: string;
+  /** Holds exactly the photos of this cluster. */
+  area: Area;
+}
+
+/** The deepest zoom the map and its tiles go to. */
+export const MAX_ZOOM = 19;
 
 /** What a share link reveals: no filename, location or camera. */
 export interface SharedPhoto {

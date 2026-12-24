@@ -8,6 +8,7 @@ One app for phones, tablets, computers and the web, from one codebase in `app/`,
 - Upload photos, videos and folders by drag and drop. Exact duplicates are skipped.
 - Back up the photos on a phone, tablet or computer, then remove the copies that are safely stored.
 - Look back at photos taken on today's date in earlier years.
+- See where photos and videos were taken on a map.
 - Browse by date, search, tag, favorite, group into albums.
 - Share an album by link. Visitors get resized copies with no location or camera data, never originals.
 - Everyone signs in with a passkey and has their own library. The admin sees how much people store, not what.
@@ -79,6 +80,28 @@ files in a browser and `app/ext/photoflare-native` does everywhere else.
 February also show up on the 28th in years without one. Files that don't say when they were taken only have the date
 they last changed, so they are left out until you set a date in their details. For photos uploaded before the library
 kept track of that, it can't tell the difference and shows them.
+
+## Map
+
+Locations come from the file: the EXIF of a photo, or what phones write into a video. Items uploaded before the
+library read a type of file can be looked at again with "Look for locations" on the Map page, in a browser. It reads
+the originals from storage, about 256 KB for a JPEG, up to 8 MB for a video and all of any other image, and notes each
+one, so it can be stopped and carried on.
+
+Only you see locations. Share links don't have them, and can't be searched by place.
+
+The background comes from OpenStreetMap's tile server, through the Worker (`src/worker/tiles.ts`).
+OpenStreetMap learns which area is being looked at and the address of your site, but not who is looking, which photos are there or their exact locations. It is
+free and needs no key, but it is a volunteer service with [rules](https://operations.osmfoundation.org/policies/tiles/)
+and no guarantees. Each tile is one Worker request, some twenty to forty per screen.
+
+To change this, add any of these to `vars` in `wrangler.jsonc`:
+
+| Name | |
+|---|---|
+| `MAP_TILES` | Another server, like `https://example.com/{z}/{x}/{y}.png`; empty for no background |
+| `MAP_ATTRIBUTION` | The credit that server asks for |
+| `MAP_CONTACT` | A web or email address to give the server instead of your site's |
 
 ## Backups
 

@@ -11,6 +11,7 @@ import { device, followDevice, pending, startDevice } from "./device";
 import { formatBytes, formatDayOfYear, formatMonth, nextMonth, plural, yearsAgo } from "./format";
 import { Grid, LoadFailed, Timeline } from "./grid";
 import { createLibrary, type Library, type View as Page } from "./library";
+import { PhotoMap } from "./map";
 import { back, canGoBack, go, isWeb, onBackButton, route, withQuery } from "./route";
 import { askChoice, askConfirm, Button, Empty, Hint, Icon, IconButton, isWide, showLink, TextButton, Title, type IconName } from "./ui";
 import { canUpload, createUploads, UploadPanel, type Uploads } from "./uploads";
@@ -21,12 +22,13 @@ const EMPTY_TEXT: Record<string, [string, string]> = {
   favorites: ["No favorites yet", "Open a photo and tap its heart to keep it here."],
   videos: ["No videos yet", "Videos you add show up here as well as in the library."],
   memories: ["Nothing from this day yet", "Photos taken on today’s date in earlier years show up here. Ones whose file doesn’t say when it was taken are left out."],
+  place: ["Nothing here any more", "The photos taken here were moved or deleted."],
   trash: ["The trash is empty", `Deleted photos wait here for ${TRASH_DAYS} days before they’re gone for good.`],
   album: ["This album is empty", "Select some photos in the library and choose Add to album."],
   tag: ["Nothing has this tag", "Tags are added from a photo’s details."],
 };
 const TITLES: Record<string, string> = {
-  all: "Library", favorites: "Favorites", videos: "Videos", trash: "Trash", albums: "Albums", account: "Account", backup: "Back up", memories: "On this day",
+  all: "Library", favorites: "Favorites", videos: "Videos", trash: "Trash", albums: "Albums", account: "Account", backup: "Back up", memories: "On this day", map: "Map", place: "Taken here",
 };
 
 const prevMonth = (before: string) => {
@@ -73,6 +75,10 @@ export function Main(props: { user: User; onUserChange: () => void; onSignOut: (
           </If>
           <If when={lib.view().kind === "albums"}>
             <Albums lib={lib} width={width()} bottom={bottom()} title={title()} />
+          </If>
+          <If when={lib.view().kind === "map"}>
+            <PageHead lib={lib} title={title()} />
+            <PhotoMap lib={lib} bottom={isWide() ? 16 : 12} />
           </If>
           <If when={lib.view().kind === "backup"}>
             <PageHead lib={lib} title={title()} />
@@ -127,6 +133,7 @@ const PLACES: { to: string; kind: Page["kind"]; icon: IconName; label: string }[
   { to: "/favorites", kind: "favorites", icon: "heart", label: "Favorites" },
   { to: "/videos", kind: "videos", icon: "video", label: "Videos" },
   { to: "/memories", kind: "memories", icon: "clock", label: "Memories" },
+  { to: "/map", kind: "map", icon: "pin", label: "Map" },
   { to: "/albums", kind: "albums", icon: "album", label: "Albums" },
   { to: "/trash", kind: "trash", icon: "trash", label: "Trash" },
 ];
@@ -135,7 +142,7 @@ function Sidebar(props: { lib: Library }) {
   const { view, summary, memories, albums, albumId } = props.lib;
   const count = (kind: Page["kind"]) => {
     const s = summary();
-    const n = kind === "all" ? s?.photos : kind === "favorites" ? s?.favorites : kind === "videos" ? s?.videos : kind === "trash" ? s?.trash : kind === "memories" ? memories()?.reduce((sum, m) => sum + m.count, 0) : albums()?.length;
+    const n = kind === "all" ? s?.photos : kind === "favorites" ? s?.favorites : kind === "videos" ? s?.videos : kind === "trash" ? s?.trash : kind === "memories" ? memories()?.reduce((sum, m) => sum + m.count, 0) : kind === "albums" ? albums()?.length : undefined;
     return n ? n.toLocaleString() : "";
   };
   const tag = () => {
@@ -147,7 +154,7 @@ function Sidebar(props: { lib: Library }) {
       <Scroll class="flex-1" scrollbar={false}>
         <View class="gap-0.5 px-2.5 pb-4">
           <Each of={PLACES}>
-            {(p) => <Place icon={p().icon} label={p().label} note={count(p().kind)} current={view().kind === p().kind} onPress={() => go(p().to)} />}
+            {(p) => <Place icon={p().icon} label={p().label} note={count(p().kind)} current={view().kind === p().kind || (p().kind === "map" && view().kind === "place")} onPress={() => go(p().to)} />}
           </Each>
           <If when={!isWeb}>
             <Place icon="device" label="Back up" note={pending().length ? pending().length.toLocaleString() : ""} current={view().kind === "backup"} onPress={() => go("/backup")} />
@@ -190,11 +197,11 @@ function Place(props: { icon?: IconName; label: string; note?: string; current: 
   );
 }
 
-/** Narrow windows: favorites, videos, memories, tags and the trash are on the Albums page. */
+/** Narrow windows: favorites, videos, memories, the map, tags and the trash are on the Albums page. */
 function Tabs(props: { lib: Library }) {
   const tabs: { to: string; kinds: Page["kind"][]; icon: IconName; label: string }[] = [
     { to: "/", kinds: ["all"], icon: "library", label: "Library" },
-    { to: "/albums", kinds: ["albums", "album", "favorites", "videos", "memories", "tag", "trash"], icon: "album", label: "Albums" },
+    { to: "/albums", kinds: ["albums", "album", "favorites", "videos", "memories", "map", "place", "tag", "trash"], icon: "album", label: "Albums" },
     ...(isWeb ? [] : [{ to: "/backup", kinds: ["backup"] as Page["kind"][], icon: "device" as const, label: "Back up" }]),
     { to: "/account", kinds: ["account"], icon: "person", label: "Account" },
   ];
@@ -276,8 +283,8 @@ function PageHead(props: { lib: Library; title: string }) {
   return (
     <View class="pb-1.5 pt-3">
       <View class="flex-row flex-wrap items-center gap-x-3.5 gap-y-2">
-        <If when={!isWide() && !["all", "albums", "account", "backup"].includes(lib.view().kind)}>
-          <IconButton icon="left" label="Back" onPress={() => back("/albums")} class="-ml-3" />
+        <If when={lib.view().kind === "place" || (!isWide() && !["all", "albums", "account", "backup"].includes(lib.view().kind))}>
+          <IconButton icon="left" label="Back" onPress={() => back(lib.view().kind === "place" ? "/map" : "/albums")} class="-ml-3" />
         </If>
         <Title>{props.title}</Title>
         <If when={lib.hasPhotos() && total() !== undefined}>

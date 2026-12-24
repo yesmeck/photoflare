@@ -15,7 +15,7 @@
     "clipboard": true,
     "openUrl": { "schemes": ["https", "http", "photoflare"] },
     "windows": { "kinds": ["normal"], "max": 1 },
-    "host": ["page", "back", "download", "busy", "passkey.*", "files.*"]
+    "host": ["page", "back", "download", "busy", "passkey.*", "files.*", "place.read"]
   },
   "dependencies": { "photoflare-native": { "path": "ext/photoflare-native" } }
 }
