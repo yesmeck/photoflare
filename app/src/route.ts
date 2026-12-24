@@ -20,6 +20,11 @@ const past: string[] = [];
 
 export const route = () => new URL(current(), "https://app.invalid");
 
+/** Where someone is about to add a passkey, on the page an address of this library sends them to. */
+export const movingTo = () => (isWeb && route().pathname === "/move" ? route().searchParams.get("to") : null);
+export const movePath = (to: string) => `/move?to=${encodeURIComponent(to)}`;
+export const hostOf = (address: string) => (URL.canParse(address) ? new URL(address).host : address);
+
 export function go(path: string, options: { replace?: boolean } = {}) {
   if (path === current()) return;
   if (!options.replace) past.push(current());

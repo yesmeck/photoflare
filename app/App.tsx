@@ -6,9 +6,9 @@ import { ApiError, connection, loadConnection, request, send, setConnection, set
 import { Invited } from "./src/contributors";
 import { forgetDevice } from "./src/device";
 import { Main } from "./src/main";
-import { isWeb, restart, route } from "./src/route";
+import { isWeb, movingTo, restart, route } from "./src/route";
 import { SharedAlbum } from "./src/shared-album";
-import { Approve, Connect, Join, SignIn } from "./src/signin";
+import { Approve, Connect, Join, Move, SignIn } from "./src/signin";
 import { Button, Empty, Questions, Toasts } from "./src/ui";
 
 /** The link that brings an approved connection back from the browser. */
@@ -61,7 +61,9 @@ function Gate(props: { joining?: string }) {
         <Each of={user() ? [user()!] : []} key={(u) => u.id}>
           {(u) => (
             <If when={route().pathname !== "/connect" && !invitation()} else={invitation() ? <Invited token={invitation()!} /> : <Approve userName={u().name} />}>
-              <Main user={u()} onUserChange={() => void load()} onSignOut={() => void signOut()} />
+              <If when={!movingTo()} else={<Move to={movingTo()!} />}>
+                <Main user={u()} onUserChange={() => void load()} onSignOut={() => void signOut()} />
+              </If>
             </If>
           )}
         </Each>

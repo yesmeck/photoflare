@@ -34,8 +34,26 @@ Building needs [NSH 0.9](https://nsh.dev) and the Rust toolchain named in `app/e
 The Worker, bucket and database are still called `photos`, the project's first name. Passkeys belong to the address,
 so renaming the Worker would lock everyone out.
 
-The address of the site is `homepage` in `package.json`. Passkeys belong to that address: after a move to another
-domain, everyone needs a new link.
+The address of the site is `homepage` in `package.json`; `npm run admin-link` uses it.
+
+## More than one address
+
+A passkey only works at the address where it was made. To let people move to a new address, or use both, list **every**
+address in use, old ones included:
+
+    npx wrangler secret put ADDRESSES
+    https://photos.example.com, https://photos.example.workers.dev
+
+It takes effect at once and stays through deploys. The sign-in page then offers "Continue at …" for the other addresses.
+People sign in there with the passkey they have, and a link that works once, for 15 minutes, brings them back to add a
+passkey for the new address. "Other addresses" on the Account page does the same. Both addresses open the same library.
+
+- Passkeys are then only made and accepted at the listed addresses. Leave one out and the passkeys made there stop working.
+- The sign-in page shows the list to anyone who opens it.
+- Keep the old address on until everyone has moved. Share links, invitations and installed apps that use it need it too.
+  An app moves when you disconnect it and connect it again with the new address.
+- Lost the old address already? `npm run admin-link -- https://photos.example.com` lets the admin in at the new one, and
+  "New sign-in link" under People does it for everyone else.
 
 ## People
 

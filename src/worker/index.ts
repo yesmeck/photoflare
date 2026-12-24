@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { PART_SIZE, VARIANTS, type Album, type Variant } from "../shared";
+import { addresses } from "./addresses";
 import * as auth from "./auth";
 import * as contents from "./contents";
 import * as contributors from "./contributors";
@@ -65,6 +66,9 @@ app.get("/api/session", async (c) => {
   if (user?.deviceId) c.executionCtx.waitUntil(devices.touch(c.env, user.deviceId));
   return c.json({ user: user && { id: user.id, name: user.name, isAdmin: user.isAdmin } });
 });
+
+/** Public, because the sign-in page has to say where someone's passkey may be from. */
+app.get("/api/addresses", (c) => c.json(addresses(c.env)));
 
 app.post("/api/auth/login/options", async (c) => {
   await limitSignIns(c);
@@ -375,6 +379,11 @@ app.delete("/api/account/passkeys/:id", async (c) => {
 });
 
 app.post("/api/account/link", async (c) => c.json({ token: await auth.createInvite(c.env, c.var.user.name, c.var.user.id) }));
+
+app.post("/api/account/move", async (c) => {
+  const b = validate.object(await c.req.json());
+  return c.json({ url: await auth.moveTo(c, validate.text(b.to, "to", 300)) });
+});
 
 app.post("/api/devices", async (c) => {
   const b = validate.object(await c.req.json());
