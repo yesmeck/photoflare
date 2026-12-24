@@ -29,7 +29,7 @@ comfortable typing a few commands to set it up. After that, everyone else just o
 - **Back up a phone or computer** with an app that you [build yourself](docs/apps.md).
 - **Search by what is in a photo**, such as "beach" or "receipt". This is [off unless you turn it on](#search-by-content),
   because it can cost money.
-- **Import photos** from [another storage bucket](#importing) in your Cloudflare account.
+- **Import photos** from [other storage buckets](#importing) in your Cloudflare account.
 
 ## Screenshots
 
@@ -199,13 +199,14 @@ downloads; [building and using the apps](docs/apps.md) explains how to make one.
 
 ## Optional features and settings
 
-You change these in `wrangler.jsonc`, and they take effect with `npm run deploy`. The exception is `ADDRESSES`, which is
-set with a command and works at once.
+You change these in `wrangler.jsonc`, and they take effect with `npm run deploy`. `ADDRESSES` and
+the three `IMPORT_` values for a key are different: you set them with a command, and they work at once.
 
 | Setting | What it does | When you don't set it |
 |---|---|---|
 | `CONTENT_SEARCH_PER_DAY` | The most photos Cloudflare's AI may look at per day | `0`, which is off |
-| `IMPORT_BUCKET` | A bucket to [import](#importing) from | Nothing to import from |
+| `IMPORT_ACCOUNT_ID`, `IMPORT_KEY_ID`, `IMPORT_KEY_SECRET` | A read-only key, to [import](#importing) from any bucket in the account | Nothing to import from |
+| `IMPORT_BUCKET` | One bucket to [import](#importing) from, without a key | Nothing to import from |
 | `ADDRESSES` | The [addresses](#using-your-own-domain) your library opens at | Any address of the site works |
 | `MAP_TILES` | Another server for the map's background, like `https://example.com/{z}/{x}/{y}.png`. Empty means no background | OpenStreetMap |
 | `MAP_ATTRIBUTION` | The credit that map server asks for | "© OpenStreetMap contributors" |
@@ -240,19 +241,61 @@ allowance covers about 1,500 photos. On the free plan the AI stops there; on the
 
 ### Importing
 
-The admin can copy photos and videos from another R2 bucket **in the same Cloudflare account** into their own library. This
-is off until you connect a bucket.
+The admin can copy photos and videos from other R2 buckets **in the same Cloudflare account** into their own library. This is
+off until you set up one of the two ways below.
+
+#### All your buckets, with a read-only key
+
+You can then choose any bucket on the import page. **The key can read every bucket in your Cloudflare account**, not only the
+ones with photos, so make it expire soon and remove it when you are done. It can't change or delete anything.
+
+1. **Create the key.** In the Cloudflare dashboard, open R2 object storage. Under Account Details, press **Manage** next to API
+   Tokens, then **Create Account API token**. Choose the permission **Admin Read only** and a short time until it expires.
+   The other read-only permission can't list your buckets. Keep the page with the result open, because the secret is shown
+   only once.
+2. **Save it.** Run these commands one at a time. Each asks for a value; paste it there and nowhere else.
+
+   ```sh
+   npx wrangler secret put IMPORT_ACCOUNT_ID
+   npx wrangler secret put IMPORT_KEY_ID
+   npx wrangler secret put IMPORT_KEY_SECRET
+   ```
+
+   | Name | Value |
+   |---|---|
+   | `IMPORT_ACCOUNT_ID` | The account ID, under Account Details |
+   | `IMPORT_KEY_ID` | "Access Key ID" |
+   | `IMPORT_KEY_SECRET` | "Secret Access Key" |
+
+   They work at once, without a deploy. Cloudflare keeps them as secrets of your site, and the app never shows them.
+3. **[Import your photos](#choosing-what-to-import).**
+4. **Remove the key.** Delete the token in the dashboard, on the page where you made it. Then run:
+
+   ```sh
+   npx wrangler secret delete IMPORT_ACCOUNT_ID
+   npx wrangler secret delete IMPORT_KEY_ID
+   npx wrangler secret delete IMPORT_KEY_SECRET
+   ```
+
+To replace a key, create a new one, save it as in step 2, and delete the old token.
+
+#### One bucket, without a key
 
 1. In `wrangler.jsonc`, remove the `//` in front of the `IMPORT_BUCKET` line and fill in the name of the bucket. If the
    bucket was made with a jurisdiction, add that too: `"jurisdiction": "eu"`.
-2. Run `npm run deploy`.
-3. In a browser, open Account → **Import photos**. Choose one small folder first and check the result, then choose the rest.
-   You can make an album of each folder.
-4. When you are done, put the `//` back and deploy again. The imported photos don't need the connection.
+2. Run `npm run deploy`, then [import your photos](#choosing-what-to-import).
+3. When you are done, put the `//` back and deploy again.
+
+#### Choosing what to import
+
+1. In a browser, open Account → **Import photos**.
+2. Choose a bucket, then tick one or more folders. Start with one small folder and check the result.
+3. Press **Continue**. This only counts what is there; nothing is copied yet.
+4. Choose whether to make an album of each folder, and press **Start import**.
 
 Good to know:
 
-- The other bucket is only read. Nothing in it is changed or deleted.
+- The other buckets are only read. Nothing in them is changed or deleted.
 - Keep the tab open. If you stop, close it or lose the connection, open the page again **in the same browser** and continue.
 - Choosing the same folder twice is fine. What is already in your library is not copied again.
 - RAW files, documents and files that can't be read are listed with the reason. So are photos whose date may be wrong,
@@ -306,6 +349,8 @@ from its own address, so there are no trackers or ads.
 - A share link works for anyone who has it, until you stop sharing.
 - Locations are shown only to the owner of a photo. The original file keeps its location and camera data, and only its
   owner can download it.
+- While an [import key](#importing) is set up, the admin can see the names of all R2 buckets in the account and copy photos and
+  videos from them.
 
 **What is sent elsewhere, and when**
 

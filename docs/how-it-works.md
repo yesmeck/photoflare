@@ -20,6 +20,7 @@ the `workers.dev` address contains the Worker's name, so renaming the Worker wou
 | `src/worker/devices.ts` | Connected apps |
 | `src/worker/people.ts` | Accounts, and what the admin sees of them |
 | `src/worker/sources.ts` | Reading the places to import from |
+| `src/worker/s3.ts` | Signing requests to other buckets with the import key |
 | `src/worker/contents.ts` | Having the AI describe photos |
 | `src/worker/similar.ts` | Grouping photos that look alike |
 | `src/worker/tiles.ts` | The background of the map |
@@ -147,9 +148,12 @@ The token counts are estimates and were not measured with the real model, so sta
 
 ## Importing
 
-`src/worker/sources.ts` is the only code that touches the other bucket. It can only list and read, and a test fails if anything else
-is ever called on it.
+`src/worker/sources.ts` lists and reads the other buckets, and never changes them. Tests fail if anything else is tried. A bucket is
+reached through the `IMPORT_BUCKET` binding, or with a key through `src/worker/s3.ts`, which signs nothing but GET and HEAD requests to
+this account's R2. With a key, buckets of every jurisdiction are listed.
 
+- The library's own bucket is left out and refused. The Worker isn't told its name, so it recognizes the bucket by one of the
+  library's files. While the library is empty, it can't.
 - The browser downloads each photo to make the previews and read the details, and for a video over 200 MB only the parts it needs.
   The original is copied inside Cloudflare.
 - Progress is kept in the browser. In another browser, choose the same folders again.
