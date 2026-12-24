@@ -25,6 +25,7 @@ const PATHS = {
   plus: "M12 5v14M5 12h14",
   minus: "M5 12h14",
   fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  copies: "M8 8h12v12H8zM16 8V4H4v12h4",
   open: "M10 5H5v14h14v-5M14 4h6v6M20 4l-9 9",
 } as const;
 

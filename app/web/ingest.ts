@@ -1,6 +1,7 @@
 /** Turns a file on this device into an uploaded photo. All decoding happens here, in the browser. */
 import exifr from "exifr";
-import { MIMES, PART_SIZE, type NewPhoto, type Photo } from "../../src/shared";
+import { fingerprint } from "../../src/fingerprint";
+import { MIMES, PART_SIZE, type Fingerprint, type NewPhoto, type Photo } from "../../src/shared";
 import { ApiError, request, send } from "./http";
 
 const THUMB_EDGE = 640;
@@ -48,7 +49,34 @@ export async function ingest(file: File): Promise<Result> {
       ? retry(() => putBlob(`/api/uploads/${id}/original`, file, mime))
       : uploadParts(id, file),
   ]);
-  return { status: "added", photo: await retry(() => send<Photo>("POST", `/api/uploads/${id}/commit`)) };
+  const photo = await retry(() => send<Photo>("POST", `/api/uploads/${id}/commit`));
+  // The photo is safe by now. If this fails, the Similar photos page catches up on it.
+  if (!isVideo) {
+    await look(media.thumb)
+      .then((bits) => send("POST", "/api/similar/fingerprints", { fingerprints: [{ id, bits } satisfies Fingerprint] }))
+      .catch(() => {});
+  }
+  return { status: "added", photo };
+}
+
+/** What a thumbnail looks like, to find similar photos. A damaged one is as good as blank. */
+async function look(thumb: Blob): Promise<string | null> {
+  const bitmap = await createImageBitmap(thumb).catch(() => null);
+  if (!bitmap) return null;
+  const { width, height } = bitmap;
+  const ctx = new OffscreenCanvas(width, height).getContext("2d")!;
+  ctx.fillStyle = "#fff"; // behind transparent pictures
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return fingerprint(ctx.getImageData(0, 0, width, height).data, width, height);
+}
+
+/** What a photo that is already in the library looks like. */
+export async function lookAt(url: string): Promise<string | null> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`The server answered ${res.status}`);
+  return look(await res.blob());
 }
 
 const putBlob = (url: string, body: Blob, type = body.type) =>

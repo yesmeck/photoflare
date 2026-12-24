@@ -4,6 +4,8 @@
 use nsh_core::prelude::*;
 
 #[cfg(not(target_arch = "wasm32"))]
+mod fingerprint;
+#[cfg(not(target_arch = "wasm32"))]
 mod media;
 #[cfg(not(target_arch = "wasm32"))]
 mod upload;
@@ -140,6 +142,17 @@ impl Device {
             0 => JsError::Error(error.message).with_code("OFFLINE"),
             _ => JsError::Error(error.message),
         });
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (server, token, id);
+            Err(JsError::Error(platform::UNAVAILABLE.into()))
+        }
+    }
+
+    /// What an uploaded photo looks like, from its thumbnail in the library; empty when it is too plain to compare.
+    pub async fn fingerprint(server: String, token: String, id: String) -> Result<String, JsError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        return upload::fingerprint(&server, &token, &id).await.map(Option::unwrap_or_default).map_err(|error| JsError::Error(error.message));
         #[cfg(target_arch = "wasm32")]
         {
             let _ = (server, token, id);
