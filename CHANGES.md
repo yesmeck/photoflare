@@ -1,0 +1,3 @@
+- The first release with downloads for Android and Linux.
+- The apps now update themselves. New versions download in the background and start the next time you open the app.
+- The Account page shows your version and has a button to check for updates.

@@ -26,7 +26,7 @@ comfortable typing a few commands to set it up. After that, everyone else just o
 - **Clean up.** Find photos that look alike and choose which to keep.
 - **Give others their own library.** Everyone signs in with a passkey: a fingerprint, face or device PIN instead of a
   password.
-- **Back up a phone or computer** with an app that you [build yourself](docs/apps.md).
+- **Back up a phone or computer** with an app. You can [download it](docs/apps.md#downloading) for Android and Linux.
 - **Search by what is in a photo**, such as "beach" or "receipt". This is [off unless you turn it on](#search-by-content),
   because it can cost money.
 - **Import photos** from [other storage buckets](#importing) in your Cloudflare account.
@@ -379,7 +379,8 @@ npm run deploy
 ```
 
 `npm run deploy` builds the app, updates the database and puts the new version online. If you are asked to apply
-migrations, answer yes. Installed apps have to be built again to get new features.
+migrations, answer yes. Downloaded apps [update themselves](docs/apps.md#updates). Apps you built
+yourself have to be built again to get new features.
 
 ### Moving your settings
 
@@ -479,8 +480,10 @@ npm run admin-link -- --local
 | `npm run config` | Writes `wrangler.jsonc`, from `wrangler.base.jsonc` and your `settings.jsonc`. Most other commands do this too |
 | `npm run deploy` | Every later deploy: builds, updates the database, deploys |
 | `npm run admin-link` | Prints a one-time link that adds a passkey to the admin account |
+| `npm run release` | For the maintainer: [publishes new versions of the apps](docs/releasing.md) |
 
 Local development and tests never call the AI.
 
 - [How it works](docs/how-it-works.md): uploads, storage, sign-in, and the rules behind each feature
 - [Building and using the apps](docs/apps.md): Android, iOS, Linux, macOS and Windows
+- [Releasing the apps](docs/releasing.md): versions, signing keys, and updates for a fork

@@ -7,6 +7,7 @@ import { createResource } from "./feed";
 import { formatBytes, plural } from "./format";
 import { go, hostOf, isWeb, movePath, page } from "./route";
 import { createAction, useAddresses } from "./signin";
+import { appVersion, check, InstallButton, updates, updateStatus } from "./updates";
 import { askConfirm, askText, Button, ErrorText, Heading, Hint, showLink, TextButton } from "./ui";
 
 export const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
@@ -41,7 +42,7 @@ export function Item(props: { title: string; note: string; children?: JSX.Elemen
 
 type Act = (action: () => Promise<unknown>) => Promise<void>;
 
-export function Account(props: { user: User; bottom: number; onUserChange: () => void; onSignOut: () => void }) {
+export function Account(props: { user: User; busy: boolean; bottom: number; onUserChange: () => void; onSignOut: () => void }) {
   const version = signal(0);
   const refresh = () => version.update((v) => v + 1);
   const { busy, error, run } = createAction();
@@ -80,9 +81,19 @@ export function Account(props: { user: User; bottom: number; onUserChange: () =>
         <If
           when={isWeb}
           else={
+            <>
             <Section title="Passkeys and devices" hint="Passkeys, connected devices and invitations are managed in the browser, where your passkey is.">
               <View class="flex-row"><Button icon="open" label="Open in browser" onPress={() => void openUrl(`${pageOrigin()}/account`)} /></View>
             </Section>
+            <If when={appVersion()}>
+              <Section title={`Photoflare ${appVersion()}`} hint={updateStatus()}>
+                <View class="flex-row flex-wrap gap-2">
+                  <InstallButton busy={props.busy} />
+                  <Button testID="check-updates" label="Check for updates" disabled={updates.doing() !== null} onPress={() => void check()} />
+                </View>
+              </Section>
+            </If>
+            </>
           }
         >
           <Passkeys version={version()} busy={busy()} act={act} />

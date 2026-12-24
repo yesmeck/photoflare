@@ -12,6 +12,7 @@
     "db:local": "npm run -s config && wrangler d1 migrations apply DB --local",
     "setup": "bash scripts/setup.sh",
     "deploy": "npm run -s config -- --live && npm run build && wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "release": "bash scripts/release.sh",
     "admin-link": "bash scripts/admin-link.sh"
   },
   "dependencies": {
