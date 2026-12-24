@@ -33,9 +33,13 @@ comfortable typing a few commands to set it up. After that, everyone else just o
 
 ## Screenshots
 
-| Library | One photo | Shared album, as visitors see it |
-|---|---|---|
-| <img src="docs/images/phone-library.webp" width="250" alt="The library on a phone, with photos from this day in earlier years at the top and tabs for Library, Albums and Account at the bottom"> | <img src="docs/images/phone-photo.webp" width="250" alt="A photo of a mountain lake filling a phone screen, with buttons to favorite, add to an album, download, show details and delete"> | <img src="docs/images/phone-shared-album.webp" width="250" alt="A shared album called By the sea on a phone, with photos grouped by day and no buttons for changing anything"> |
+On a phone: the library, one photo, and a shared album as visitors see it.
+
+<p>
+  <img src="docs/images/phone-library.webp" width="250" alt="The library on a phone, with photos from this day in earlier years at the top and tabs for Library, Albums and Account at the bottom">
+  <img src="docs/images/phone-photo.webp" width="250" alt="A photo of a mountain lake filling a phone screen, with buttons to favorite, add to an album, download, show details and delete">
+  <img src="docs/images/phone-shared-album.webp" width="250" alt="A shared album called By the sea on a phone, with photos grouped by day and no buttons for changing anything">
+</p>
 
 The map groups photos that were taken close together:
 
