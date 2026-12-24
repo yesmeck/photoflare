@@ -237,6 +237,9 @@ export function Backup(props: { width: number; bottom: number }) {
               <View class="flex-row"><Button testID="allow" primary label="Choose photos to allow" onPress={() => void allowAccess()} /></View>
             </View>
           </If>
+          <If when={access() === "unavailable"}>
+            <Hint>{platform.os === "android" ? "Backing up needs Android 11 or newer. You can still see your library here." : "Backing up isn’t available on this device."}</Hint>
+          </If>
           <If when={access() === "denied"}>
             <View class="gap-2.5 rounded-xl bg-card p-4">
               <Heading>Photoflare can’t see your photos</Heading>

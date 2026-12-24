@@ -1,3 +1,4 @@
 .nsh/
 target/
 web/host.js
+web/heic.js

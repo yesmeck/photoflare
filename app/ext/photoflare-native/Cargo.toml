@@ -49,5 +49,6 @@ permissions = [
   "READ_MEDIA_VISUAL_USER_SELECTED",
   # Without it Android strips the location out of every file it hands over.
   "ACCESS_MEDIA_LOCATION",
-  { name = "READ_EXTERNAL_STORAGE", maxSdkVersion = 32 },
+  # For Android 12 and older; later ones ignore it.
+  "READ_EXTERNAL_STORAGE",
 ]

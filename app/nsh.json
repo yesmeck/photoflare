@@ -9,6 +9,7 @@
   "schemes": ["photoflare"],
   "window": { "title": "Photoflare", "defaultSize": { "width": 1240, "height": 820 }, "minSize": { "width": 380, "height": 520 } },
   "web": { "base": "/", "host": "./web/host.js" },
+  "android": { "targetSdk": 36 },
   "capabilities": {
     "network": { "hosts": ["*"] },
     "clipboard": true,

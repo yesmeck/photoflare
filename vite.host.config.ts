@@ -7,7 +7,7 @@ import { defineConfig } from "vite";
 export default defineConfig(({ mode }) => ({
   publicDir: false,
   build: {
-    target: "es2023", outDir: mode === "heic" ? "dist" : "app/web", emptyOutDir: false, chunkSizeWarningLimit: 4000,
+    target: "es2023", outDir: "app/web", emptyOutDir: false, chunkSizeWarningLimit: 4000,
     lib: { entry: `app/web/${mode}.ts`, formats: ["es"], fileName: () => `${mode}.js` },
   },
 }));
