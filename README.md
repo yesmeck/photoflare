@@ -412,6 +412,8 @@ Only needed if you set Photoflare up before `settings.jsonc` existed, when your 
 
 3. Run `npm run config` and check in `wrangler.jsonc` that `database_id` is yours. Then run `npm run deploy`.
 
+The Rust version is now chosen by itself. If you set it with `rustup override set`, run `rustup override unset`.
+
 ## Backups
 
 The trash and [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) help with recent mistakes. They
