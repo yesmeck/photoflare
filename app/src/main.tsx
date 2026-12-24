@@ -14,6 +14,7 @@ import { Grid, LoadFailed, Timeline } from "./grid";
 import { createLibrary, type Library, type View as Page } from "./library";
 import { PhotoMap } from "./map";
 import { back, canGoBack, go, isWeb, onBackButton, route, withQuery } from "./route";
+import { SimilarPhotos } from "./similar";
 import { askChoice, askConfirm, Button, Empty, Hint, Icon, IconButton, isWide, showLink, TextButton, Title, type IconName } from "./ui";
 import { canUpload, createUploads, UploadPanel, type Uploads } from "./uploads";
 import { Details, Viewer } from "./viewer";
@@ -29,7 +30,7 @@ const EMPTY_TEXT: Record<string, [string, string]> = {
   tag: ["Nothing has this tag", "Tags are added from a photo’s details."],
 };
 const TITLES: Record<string, string> = {
-  all: "Library", favorites: "Favorites", videos: "Videos", trash: "Trash", albums: "Albums", account: "Account", backup: "Back up", memories: "On this day", map: "Map", place: "Taken here",
+  all: "Library", favorites: "Favorites", videos: "Videos", trash: "Trash", albums: "Albums", account: "Account", backup: "Back up", memories: "On this day", map: "Map", similar: "Similar photos", place: "Taken here",
 };
 
 const prevMonth = (before: string) => {
@@ -83,6 +84,9 @@ export function Main(props: { user: User; onUserChange: () => void; onSignOut: (
           </If>
           <If when={lib.view().kind === "people"}>
             <AlbumPeoplePage lib={lib} bottom={bottom()} />
+          </If>
+          <If when={lib.view().kind === "similar"}>
+            <SimilarPhotos lib={lib} width={width()} bottom={bottom()} header={<PageHead lib={lib} title={title()} />} />
           </If>
           <If when={lib.view().kind === "backup"}>
             <PageHead lib={lib} title={title()} />
@@ -139,14 +143,15 @@ const PLACES: { to: string; kind: Page["kind"]; icon: IconName; label: string }[
   { to: "/memories", kind: "memories", icon: "clock", label: "Memories" },
   { to: "/map", kind: "map", icon: "pin", label: "Map" },
   { to: "/albums", kind: "albums", icon: "album", label: "Albums" },
+  { to: "/similar", kind: "similar", icon: "copies", label: "Similar photos" },
   { to: "/trash", kind: "trash", icon: "trash", label: "Trash" },
 ];
 
 function Sidebar(props: { lib: Library }) {
-  const { view, summary, memories, albums, albumId } = props.lib;
+  const { view, summary, similarCount, memories, albums, albumId } = props.lib;
   const count = (kind: Page["kind"]) => {
     const s = summary();
-    const n = kind === "all" ? s?.photos : kind === "favorites" ? s?.favorites : kind === "videos" ? s?.videos : kind === "trash" ? s?.trash : kind === "memories" ? memories()?.reduce((sum, m) => sum + m.count, 0) : kind === "albums" ? albums()?.length : undefined;
+    const n = kind === "all" ? s?.photos : kind === "favorites" ? s?.favorites : kind === "videos" ? s?.videos : kind === "trash" ? s?.trash : kind === "memories" ? memories()?.reduce((sum, m) => sum + m.count, 0) : kind === "similar" ? similarCount()?.count : kind === "albums" ? albums()?.length : undefined;
     return n ? n.toLocaleString() : "";
   };
   const tag = () => {
@@ -201,11 +206,11 @@ function Place(props: { icon?: IconName; label: string; note?: string; current: 
   );
 }
 
-/** Narrow windows: favorites, videos, memories, the map, tags and the trash are on the Albums page. */
+/** Narrow windows: favorites, videos, memories, the map, similar photos, tags and the trash are on the Albums page. */
 function Tabs(props: { lib: Library }) {
   const tabs: { to: string; kinds: Page["kind"][]; icon: IconName; label: string }[] = [
     { to: "/", kinds: ["all"], icon: "library", label: "Library" },
-    { to: "/albums", kinds: ["albums", "album", "people", "favorites", "videos", "memories", "map", "place", "tag", "trash"], icon: "album", label: "Albums" },
+    { to: "/albums", kinds: ["albums", "album", "people", "favorites", "videos", "memories", "map", "place", "similar", "tag", "trash"], icon: "album", label: "Albums" },
     ...(isWeb ? [] : [{ to: "/backup", kinds: ["backup"] as Page["kind"][], icon: "device" as const, label: "Back up" }]),
     { to: "/account", kinds: ["account"], icon: "person", label: "Account" },
   ];
@@ -455,9 +460,9 @@ function Albums(props: { lib: Library; width: number; bottom: number; title: str
 function Selection(props: { lib: Library }) {
   const { lib } = props;
   const ids = () => [...lib.selected()];
-  const chosen = () => lib.feed.photos().filter((p) => lib.selected().has(p.id));
+  const chosen = () => lib.photos().filter((p) => lib.selected().has(p.id));
   const own = () => chosen().every((p) => p.addedBy === null);
-  const allFavorite = () => lib.feed.photos().every((p) => !lib.selected().has(p.id) || p.favorite);
+  const allFavorite = () => lib.photos().every((p) => !lib.selected().has(p.id) || p.favorite);
   return (
     <If when={lib.selected().size > 0 && !lib.photo()}>
       <View class="absolute inset-x-2 items-center" style={{ bottom: safeArea().bottom + (isWide() ? 20 : 66), zIndex: 9, pointerEvents: "box-none" }}>
@@ -531,7 +536,7 @@ function OpenPhoto(props: { lib: Library }) {
     <If when={lib.photo() !== null}>
       <Viewer
         photo={photo()}
-        photos={lib.index() >= 0 ? lib.feed.photos() : [photo()]}
+        photos={lib.index() >= 0 ? lib.photos() : [photo()]}
         onShow={(id) => lib.show(id, true)}
         onClose={lib.close}
         onKey={(key) => {
@@ -541,7 +546,7 @@ function OpenPhoto(props: { lib: Library }) {
           else if (key === "f") void lib.favorite([photo().id], !photo().favorite);
           else void lib.trash([photo().id]);
         }}
-        loadMore={lib.feed.loadMore}
+        loadMore={lib.loadMore}
         source={(p) => ({
           thumb: mediaUrl(p.id, "thumb"),
           // Previews are single frames, so an animated GIF has to come from the original.

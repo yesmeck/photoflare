@@ -9,6 +9,7 @@ import * as devices from "./devices";
 import * as library from "./library";
 import { serveMedia } from "./media";
 import * as people from "./people";
+import * as similar from "./similar";
 import { mapSettings, serveTile } from "./tiles";
 import * as validate from "./validate";
 
@@ -300,6 +301,26 @@ app.post("/api/uploads/:id/commit", async (c) => {
   const photo = await library.commitPhoto(c.env, row);
   if (!photo) throw new HTTPException(409, { message: "The upload is incomplete" });
   return c.json(photo);
+});
+
+// ---- Photos that look alike ----
+
+app.get("/api/similar", async (c) => c.json(await similar.listGroups(c.env, c.var.user.id, c.req.query("cursor"))));
+
+app.get("/api/similar/count", async (c) => c.json({ count: await similar.countGroups(c.env, c.var.user.id) }));
+
+app.get("/api/similar/unchecked", async (c) => c.json(await similar.listUnchecked(c.env, c.var.user.id, c.req.query("cursor"))));
+
+/** The Worker can't decode pictures, so whoever uploads or checks a photo says what it looks like. */
+app.post("/api/similar/fingerprints", async (c) => {
+  await similar.saveFingerprints(c.env, c.var.user.id, validate.fingerprints(validate.object(await c.req.json()).fingerprints));
+  return c.json({ ok: true });
+});
+
+app.patch("/api/similar/:id", async (c) => {
+  const b = validate.object(await c.req.json());
+  await similar.keepGroup(c.env, c.var.user.id, c.req.param("id"), b.kept === true);
+  return c.json({ ok: true });
 });
 
 // ---- Albums ----

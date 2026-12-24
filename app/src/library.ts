@@ -1,18 +1,18 @@
 // One person's library: what is shown, what is selected and everything that can be done to it.
 import { batch, computed, effect, lifecycle, signal, untracked } from "nsh";
 
-import type { Album, BulkAction, Memory, Month, Photo, Places, Summary, User } from "../../src/shared";
+import type { Album, BulkAction, Memory, Month, Photo, PhotoGroup, Places, Summary, User } from "../../src/shared";
 import { ApiError, bulk, send } from "./api";
 import { createFeed, createResource } from "./feed";
 import { localDate, plural } from "./format";
 import { back, canGoBack, go, route, withQuery } from "./route";
 import { askChoice, askConfirm, askText, toast } from "./ui";
 
-export type View = { kind: "all" | "favorites" | "videos" | "trash" | "albums" | "account" | "backup" | "memories" | "map" } | { kind: "album" | "people" | "tag" | "place"; value: string };
+export type View = { kind: "all" | "favorites" | "videos" | "trash" | "albums" | "account" | "backup" | "memories" | "map" | "similar" } | { kind: "album" | "people" | "tag" | "place"; value: string };
 
 export function parseView(path: string): View {
   const [, first, second, third] = path.split("/");
-  if (first === "favorites" || first === "videos" || first === "trash" || first === "account" || first === "backup" || first === "memories") return { kind: first };
+  if (first === "favorites" || first === "videos" || first === "trash" || first === "account" || first === "backup" || first === "memories" || first === "similar") return { kind: first };
   if (first === "albums") return second ? { kind: third === "people" ? "people" : "album", value: second } : { kind: "albums" };
   if (first === "map") return second ? { kind: "place", value: decodeURIComponent(second) } : { kind: "map" };
   if (first === "tags" && second) return { kind: "tag", value: decodeURIComponent(second) };
@@ -40,7 +40,7 @@ export function createLibrary(user: User) {
   const q = computed(() => route().searchParams.get("q") ?? "");
   const before = computed(() => route().searchParams.get("before"));
   const openId = computed(() => route().searchParams.get("photo"));
-  const hasPhotos = computed(() => !["albums", "people", "account", "backup", "map"].includes(view().kind));
+  const hasPhotos = computed(() => !["albums", "people", "account", "backup", "map", "similar"].includes(view().kind));
   const today = signal(localDate());
   effect(() => {
     // The app may stay open past midnight, or sleep through it.
@@ -63,6 +63,11 @@ export function createLibrary(user: User) {
     () => (hasPhotos() ? `/api/photos?${query()}${before() ? `&before=${encodeURIComponent(before()!)}` : ""}` : null),
     version,
   );
+  const similar = createFeed<PhotoGroup>(() => (view().kind === "similar" ? "/api/similar" : null), version);
+  const similarCount = createResource<{ count: number }>(() => "/api/similar/count", either);
+  /** What can be selected and stepped through on this page. */
+  const photos = computed(() => (view().kind === "similar" ? similar.photos().flatMap((g) => g.photos) : feed.photos()));
+  const loadMore = () => (view().kind === "similar" ? similar : feed).loadMore();
   const summary = createResource<Summary>(() => "/api/summary", either);
   const albums = createResource<Album[]>(() => "/api/albums", either);
   const months = createResource<Month[]>(() => (hasPhotos() ? `/api/months?${query()}` : null), either);
@@ -104,21 +109,28 @@ export function createLibrary(user: User) {
       batch(() => {
         const open = openId();
         if (open && set.has(open) && leaves(op)) {
-          const list = feed.photos();
+          const list = photos();
           const i = list.findIndex((p) => p.id === open);
           const neighbour = list[i + 1] ?? list[i - 1];
           if (neighbour) show(neighbour.id, true);
           else close();
         }
-        feed.update((photos) =>
+        const change = (list: Photo[]) =>
           leaves(op)
-            ? photos.filter((p) => !set.has(p.id))
-            : photos.map((p) => {
+            ? list.filter((p) => !set.has(p.id))
+            : list.map((p) => {
                 if (!set.has(p.id)) return p;
                 if (op.action === "favorite" || op.action === "unfavorite") return { ...p, favorite: op.action === "favorite" };
                 if (op.action === "tag") return { ...p, tags: [...new Set([...p.tags, op.tag.toLowerCase()])] };
                 return p;
-              }),
+              });
+        feed.update(change);
+        // Fewer than two photos are no longer alike anything.
+        similar.update((groups) =>
+          groups
+            .map((g) => ({ g, left: change(g.photos) }))
+            .map(({ g, left }) => ({ ...g, photos: left, count: g.count - g.photos.length + left.length }))
+            .filter((g) => g.count > 1),
         );
         selected.set(new Set());
         recount();
@@ -132,6 +144,19 @@ export function createLibrary(user: User) {
   const favorite = (ids: string[], on: boolean) => apply(ids, { action: on ? "favorite" : "unfavorite" });
   const removeFromAlbum = (ids: string[], id: string) =>
     apply(ids, { action: "album-remove", albumId: id }, `${plural(ids.length, "item")} removed from the album`);
+
+  /** Takes a group off the Similar photos page. Nothing happens to its photos, and another one like them brings it back. */
+  const keepGroup = (group: PhotoGroup) =>
+    attempt(async () => {
+      const keep = (kept: boolean) => send("PATCH", `/api/similar/${group.id}`, { kept });
+      await keep(true);
+      batch(() => {
+        similar.update((groups) => groups.filter((g) => g.id !== group.id));
+        selected.set(new Set([...selected()].filter((id) => !group.photos.some((p) => p.id === id))));
+        recount();
+      });
+      toast(`Kept all ${group.count}`, () => void attempt(() => keep(false)).then(refresh));
+    });
 
   const destroy = async (ids: string[]) => {
     const sure = await askConfirm({
@@ -212,18 +237,20 @@ export function createLibrary(user: User) {
 
   // ---- The open photo ----
 
-  const index = computed(() => feed.photos().findIndex((p) => p.id === openId()));
+  const index = computed(() => photos().findIndex((p) => p.id === openId()));
   // A photo opened from a bookmark may not be on a loaded page.
-  const lone = createResource<Photo>(() => (openId() && feed.loaded() && index() < 0 ? `/api/photos/${openId()}` : null), either);
-  const photo = computed(() => (openId() ? (feed.photos()[index()] ?? lone()) : null));
+  const lone = createResource<Photo>(() => (openId() && (feed.loaded() || similar.loaded()) && index() < 0 ? `/api/photos/${openId()}` : null), either);
+  const photo = computed(() => (openId() ? (photos()[index()] ?? lone()) : null));
   const show = (id: string, replace = false) => go(withQuery({ photo: id }), { replace });
   const close = () => (canGoBack() ? back() : go(withQuery({ photo: null }), { replace: true }));
 
   // Edits show at once and are sent one at a time, so a slow reply to an older one can never undo a newer one.
   let saving: Promise<void> = Promise.resolve();
   const save = (id: string, patch: Edit) => {
+    const change = (list: Photo[]) => list.map((p) => (p.id === id ? { ...p, ...patch } : p));
+    similar.update((groups) => groups.map((g) => ({ ...g, photos: change(g.photos) })));
     feed.update((photos) => {
-      const next = photos.map((p) => (p.id === id ? { ...p, ...patch } : p));
+      const next = change(photos);
       return patch.takenAt ? next.sort((a, b) => (a.takenAt < b.takenAt ? 1 : a.takenAt > b.takenAt ? -1 : 0)) : next;
     });
     saving = saving.then(async () => {
@@ -240,8 +267,8 @@ export function createLibrary(user: User) {
   };
 
   return {
-    user, view, q, before, openId, hasPhotos, feed, summary, albums, months, today, memories, places, album, albumId, selected, refresh, recount, attempt,
-    trash, restore, favorite, removeFromAlbum, destroy, tag, newAlbum, addToAlbum, renameAlbum, deleteAlbum, leaveAlbum, canRemove, setShared,
+    user, view, q, before, openId, hasPhotos, feed, similar, similarCount, photos, loadMore, summary, albums, months, today, memories, places, album, albumId, selected, refresh, recount, attempt,
+    trash, restore, favorite, removeFromAlbum, destroy, tag, keepGroup, newAlbum, addToAlbum, renameAlbum, deleteAlbum, leaveAlbum, canRemove, setShared,
     index, photo, show, close, save,
   };
 }

@@ -117,6 +117,27 @@ export interface Page<T> {
   nextCursor: string | null;
 }
 
+/** Photos that look alike. The largest comes first, and very large groups are cut short of `count`. */
+export interface PhotoGroup {
+  id: string;
+  count: number;
+  photos: Photo[];
+}
+
+/** What a photo looks like, 16 hex digits; `null` when it is too plain to compare. See fingerprint.ts. */
+export interface Fingerprint {
+  id: string;
+  bits: string | null;
+}
+
+/** Photos that still need a fingerprint. */
+export interface Unchecked {
+  ids: string[];
+  nextCursor: string | null;
+  /** How many there are, on the first page only. */
+  total: number | null;
+}
+
 export interface Month {
   month: string;
   count: number;
@@ -166,6 +187,8 @@ export const PART_SIZE = 32 * 1024 * 1024;
 export const MAX_BULK = 300;
 /** Each one is looked up in storage, which a single request can only do so many times. */
 export const MAX_STORED = 40;
+/** Each one takes a few queries, of which a request can only make so many. */
+export const MAX_FINGERPRINTS = 10;
 export const TRASH_DAYS = 30;
 
 export interface User {

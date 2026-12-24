@@ -1,5 +1,5 @@
 /** What the app asks of the browser it runs in: passkeys, and reading the files people hand it. */
-import { ACCEPT, filesFromDrop, ingest, mimeOf, readPlace } from "./ingest";
+import { ACCEPT, filesFromDrop, ingest, lookAt, mimeOf, readPlace } from "./ingest";
 import { addPasskey, signIn } from "./passkey";
 
 interface Player {
@@ -67,6 +67,7 @@ const functions = new Map<string, (args: never) => unknown>([
   ["passkey.add", (invite: { token: string; name: string } | null) => addPasskey(invite ?? undefined)],
   ["files.pick", pick],
   ["files.upload", upload],
+  ["files.fingerprint", lookAt],
   ["download", download],
   ["place.read", readPlace],
   ["busy", (on: boolean) => void (busy = on)],

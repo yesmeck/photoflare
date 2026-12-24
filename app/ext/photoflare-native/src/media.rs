@@ -14,6 +14,8 @@ use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
 
+use crate::fingerprint::fingerprint;
+
 pub const THUMB_EDGE: u32 = 640;
 pub const PREVIEW_EDGE: u32 = 2560;
 
@@ -172,18 +174,7 @@ fn fit(image: &DynamicImage, edge: u32) -> DynamicImage {
 }
 
 fn encode(image: &DynamicImage, icc: Option<&[u8]>, quality: u8) -> Result<Vec<u8>, String> {
-    let rgb = if image.color().has_alpha() {
-        let mut rgba = image.to_rgba8();
-        for pixel in rgba.pixels_mut() {
-            let alpha = u32::from(pixel[3]);
-            for channel in 0..3 {
-                pixel[channel] = ((u32::from(pixel[channel]) * alpha + 255 * (255 - alpha)) / 255) as u8;
-            }
-        }
-        DynamicImage::ImageRgba8(rgba).to_rgb8()
-    } else {
-        image.to_rgb8()
-    };
+    let rgb = opaque(image);
     let mut jpeg = Vec::new();
     let mut encoder = JpegEncoder::new_with_quality(&mut jpeg, quality);
     // A grey or CMYK profile doesn't describe the RGB pixels written here.
@@ -194,6 +185,27 @@ fn encode(image: &DynamicImage, icc: Option<&[u8]>, quality: u8) -> Result<Vec<u
         .write_image(&rgb, rgb.width(), rgb.height(), ExtendedColorType::Rgb8)
         .map_err(|error| format!("A preview can’t be made: {error}"))?;
     Ok(jpeg)
+}
+
+/// Transparent parts become white.
+fn opaque(image: &DynamicImage) -> image::RgbImage {
+    if image.color().has_alpha() {
+        let mut rgba = image.to_rgba8();
+        for pixel in rgba.pixels_mut() {
+            let alpha = u32::from(pixel[3]);
+            for channel in 0..3 {
+                pixel[channel] = ((u32::from(pixel[channel]) * alpha + 255 * (255 - alpha)) / 255) as u8;
+            }
+        }
+        DynamicImage::ImageRgba8(rgba).to_rgb8()
+    } else {
+        image.to_rgb8()
+    }
+}
+
+/// What a thumbnail looks like, to find similar photos. A damaged one is as good as blank.
+pub fn look(thumb: &[u8]) -> Option<String> {
+    fingerprint(&opaque(&decode(Cursor::new(thumb))?.image))
 }
 
 fn placeholder() -> DynamicImage {

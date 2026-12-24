@@ -80,7 +80,7 @@ export function objectKey(photo: Pick<PhotoRow, "id" | "mime">, variant: Variant
 }
 
 /** The photo as `userId` may see it. */
-function toPhoto(row: PhotoRow, userId: string): Photo {
+export function toPhoto(row: PhotoRow, userId: string): Photo {
   if (row.user_id !== userId) {
     return {
       ...toShared({ ...row, takenAt: row.taken_at }),
@@ -111,7 +111,7 @@ function toPhoto(row: PhotoRow, userId: string): Photo {
   };
 }
 
-const SELECT = `SELECT p.*, (SELECT json_group_array(tag) FROM photo_tags t WHERE t.photo_id = p.id) AS tags,
+export const SELECT = `SELECT p.*, (SELECT json_group_array(tag) FROM photo_tags t WHERE t.photo_id = p.id) AS tags,
   (SELECT name FROM users u WHERE u.id = p.user_id) AS owner_name FROM photos p`;
 
 /**

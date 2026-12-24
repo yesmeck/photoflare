@@ -1,5 +1,7 @@
 import { HTTPException } from "hono/http-exception";
-import { MAX_BULK, MAX_STORED, MAX_ZOOM, MIMES, type Area, type BulkAction, type NewPhoto } from "../shared";
+import {
+  MAX_BULK, MAX_FINGERPRINTS, MAX_STORED, MAX_ZOOM, MIMES, type Area, type BulkAction, type Fingerprint, type NewPhoto,
+} from "../shared";
 
 const bad = (message: string): never => {
   throw new HTTPException(400, { message });
@@ -117,6 +119,17 @@ export function bulkRequest(body: unknown): { ids: string[]; op: BulkAction } {
     default:
       return bad("Unknown action");
   }
+}
+
+export function fingerprints(value: unknown): Fingerprint[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_FINGERPRINTS) {
+    return bad(`fingerprints must list 1–${MAX_FINGERPRINTS} photos`);
+  }
+  return value.map((item) => {
+    const { id, bits } = object(item);
+    if (bits !== null && !(typeof bits === "string" && /^[0-9a-f]{16}$/.test(bits))) return bad("bits is malformed");
+    return { id: text(id, "id", 40), bits };
+  });
 }
 
 /** Shape only; the WebAuthn library checks everything inside. */

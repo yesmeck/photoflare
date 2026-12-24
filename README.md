@@ -9,6 +9,7 @@ One app for phones, tablets, computers and the web, from one codebase in `app/`,
 - Back up the photos on a phone, tablet or computer, then remove the copies that are safely stored.
 - Look back at photos taken on today's date in earlier years.
 - See where photos and videos were taken on a map.
+- Find photos that look alike, such as resized or recompressed copies, and choose which to keep.
 - Browse by date, search, tag, favorite, group into albums.
 - Optionally, find photos by what is in them ("beach", "receipt"). [Off by default](#search-by-content), because it can cost money.
 - Share an album by link. Visitors get resized copies with no location or camera data, never originals.
@@ -137,8 +138,23 @@ visible at commit, which checks that all three files are in R2. Files over 32 MB
 
 `src/worker/library.ts` owns all photo and album access and filters every query by user; `src/worker/contributors.ts`
 owns who may add to an album; `src/worker/auth.ts` owns passkeys, sessions and links; `src/worker/devices.ts` owns
-connected apps; `src/worker/contents.ts` has the AI describe photos. Before upload, `app/web/ingest.ts` prepares files
+connected apps; `src/worker/contents.ts` has the AI describe photos; `src/worker/similar.ts` groups the ones that
+look alike. Before upload, `app/web/ingest.ts` prepares files
 in a browser and `app/ext/photoflare-native` does everywhere else.
+
+## Similar photos
+
+The device that uploads a photo also works out a 64-bit fingerprint of what it looks like, from the thumbnail
+(`src/fingerprint.ts`, and the same in Rust for the apps). Resizing, recompressing, turning grey or a light edit changes
+a few bits; photos up to 7 bits apart end up in a group on the Similar photos page. Nothing is removed unless you select
+it there, and it then goes to the trash like anything else. "Keep all" hides a group until another photo joins it.
+
+A new photo is looked up through four indexes instead of being compared with the whole library: two fingerprints that
+close always share a quarter that differs in one bit at most. Photos from before this existed are compared when someone
+opens the page and presses "Compare now", which loads their thumbnails; it carries on where it stopped.
+
+Videos, rotated or clearly cropped copies and nearly blank pictures are not found. Only your own library is looked at, never
+what others add to an album.
 
 ## Memories
 

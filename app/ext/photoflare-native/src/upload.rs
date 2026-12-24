@@ -107,6 +107,7 @@ async fn send_file(server: &Server<'_>, original: Original, prepared: Prepared) 
         return Ok(done);
     }
 
+    let bits = media::look(&prepared.thumb);
     server.send("PUT", &format!("/api/uploads/{id}/thumb"), "image/jpeg", prepared.thumb).await?;
     server.send("PUT", &format!("/api/uploads/{id}/preview"), "image/jpeg", prepared.preview).await?;
     let (size, mime) = (prepared.size, original.mime);
@@ -128,7 +129,24 @@ async fn send_file(server: &Server<'_>, original: Original, prepared: Prepared) 
         server.json(&format!("/api/uploads/{id}/multipart/complete"), json!({ "uploadId": upload, "parts": parts })).await?;
     }
     server.json(&format!("/api/uploads/{id}/commit"), json!({})).await?;
+    // The photo is safe by now. If this fails, the Similar photos page catches up on it.
+    if mime.starts_with("image/") {
+        let _ = server.json("/api/similar/fingerprints", json!({ "fingerprints": [{ "id": id, "bits": bits }] })).await;
+    }
     Ok(done)
+}
+
+/// What a photo that is already in the library looks like.
+pub async fn fingerprint(base: &str, token: &str, id: &str) -> Result<Option<String>, Failure> {
+    let request = HttpRequest::new("GET", format!("{base}/media/{id}/thumb")).header("authorization", format!("Bearer {token}"));
+    match fetch(request).await {
+        Ok(answer) if answer.ok() => {
+            let thumb = answer.body.to_vec();
+            off_thread(move || Ok(media::look(&thumb))).await
+        }
+        Ok(answer) => Err(Failure { status: answer.status(), message: format!("The server answered {}", answer.status()) }),
+        Err(_) => Err(Failure { status: 0, message: "Can’t reach the server. Check your connection.".into() }),
+    }
 }
 
 async fn read(original: Original, offset: u64) -> Result<(Original, Vec<u8>), Failure> {
