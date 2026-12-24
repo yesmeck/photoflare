@@ -200,12 +200,12 @@ downloads; [building and using the apps](docs/apps.md) explains how to make one.
 ## Optional features and settings
 
 You change these in `wrangler.jsonc`, and they take effect with `npm run deploy`. `ADDRESSES` and
-the three `IMPORT_` values for a key are different: you set them with a command, and they work at once.
+the three `R2_IMPORT_` values for a key are different: you set them with a command, and they work at once.
 
 | Setting | What it does | When you don't set it |
 |---|---|---|
 | `CONTENT_SEARCH_PER_DAY` | The most photos Cloudflare's AI may look at per day | `0`, which is off |
-| `IMPORT_ACCOUNT_ID`, `IMPORT_KEY_ID`, `IMPORT_KEY_SECRET` | A read-only key, to [import](#importing) from any bucket in the account | Nothing to import from |
+| `R2_IMPORT_ACCOUNT_ID`, `R2_IMPORT_ACCESS_KEY_ID`, `R2_IMPORT_SECRET_ACCESS_KEY` | A read-only key, to [import](#importing) from any bucket in the account | Nothing to import from |
 | `IMPORT_BUCKET` | One bucket to [import](#importing) from, without a key | Nothing to import from |
 | `ADDRESSES` | The [addresses](#using-your-own-domain) your library opens at | Any address of the site works |
 | `MAP_TILES` | Another server for the map's background, like `https://example.com/{z}/{x}/{y}.png`. Empty means no background | OpenStreetMap |
@@ -256,25 +256,25 @@ ones with photos, so make it expire soon and remove it when you are done. It can
 2. **Save it.** Run these commands one at a time. Each asks for a value; paste it there and nowhere else.
 
    ```sh
-   npx wrangler secret put IMPORT_ACCOUNT_ID
-   npx wrangler secret put IMPORT_KEY_ID
-   npx wrangler secret put IMPORT_KEY_SECRET
+   npx wrangler secret put R2_IMPORT_ACCOUNT_ID
+   npx wrangler secret put R2_IMPORT_ACCESS_KEY_ID
+   npx wrangler secret put R2_IMPORT_SECRET_ACCESS_KEY
    ```
 
    | Name | Value |
    |---|---|
-   | `IMPORT_ACCOUNT_ID` | The account ID, under Account Details |
-   | `IMPORT_KEY_ID` | "Access Key ID" |
-   | `IMPORT_KEY_SECRET` | "Secret Access Key" |
+   | `R2_IMPORT_ACCOUNT_ID` | The account ID, under Account Details |
+   | `R2_IMPORT_ACCESS_KEY_ID` | "Access Key ID" |
+   | `R2_IMPORT_SECRET_ACCESS_KEY` | "Secret Access Key" |
 
    They work at once, without a deploy. Cloudflare keeps them as secrets of your site, and the app never shows them.
 3. **[Import your photos](#choosing-what-to-import).**
 4. **Remove the key.** Delete the token in the dashboard, on the page where you made it. Then run:
 
    ```sh
-   npx wrangler secret delete IMPORT_ACCOUNT_ID
-   npx wrangler secret delete IMPORT_KEY_ID
-   npx wrangler secret delete IMPORT_KEY_SECRET
+   npx wrangler secret delete R2_IMPORT_ACCOUNT_ID
+   npx wrangler secret delete R2_IMPORT_ACCESS_KEY_ID
+   npx wrangler secret delete R2_IMPORT_SECRET_ACCESS_KEY
    ```
 
 To replace a key, create a new one, save it as in step 2, and delete the old token.
