@@ -1,0 +1,135 @@
+/** Types and limits shared by the Worker and the web app. */
+
+export type Kind = "image" | "video";
+
+export interface Photo {
+  id: string;
+  kind: Kind;
+  filename: string;
+  mime: string;
+  size: number;
+  width: number;
+  height: number;
+  duration: number | null;
+  /** Camera wall-clock time, `YYYY-MM-DDTHH:MM:SS`, deliberately without a zone. */
+  takenAt: string;
+  lat: number | null;
+  lon: number | null;
+  camera: string | null;
+  lens: string | null;
+  exposure: string | null;
+  description: string;
+  favorite: boolean;
+  deletedAt: number | null;
+  tags: string[];
+}
+
+export interface NewPhoto {
+  hash: string;
+  filename: string;
+  mime: string;
+  size: number;
+  width: number;
+  height: number;
+  duration: number | null;
+  takenAt: string;
+  lat: number | null;
+  lon: number | null;
+  camera: string | null;
+  lens: string | null;
+  exposure: string | null;
+}
+
+/** What a share link reveals: no filename, location or camera. */
+export interface SharedPhoto {
+  id: string;
+  kind: Kind;
+  width: number;
+  height: number;
+  takenAt: string;
+  description: string;
+}
+
+export interface Album {
+  id: string;
+  title: string;
+  shareToken: string | null;
+  count: number;
+  coverId: string | null;
+}
+
+export interface Page<T> {
+  photos: T[];
+  nextCursor: string | null;
+}
+
+export interface Month {
+  month: string;
+  count: number;
+}
+
+export interface Summary {
+  photos: number;
+  favorites: number;
+  videos: number;
+  trash: number;
+  bytes: number;
+  tags: { tag: string; count: number }[];
+}
+
+export type BulkAction =
+  | { action: "favorite" | "unfavorite" | "trash" | "restore" | "delete" }
+  | { action: "tag"; tag: string }
+  | { action: "album-add" | "album-remove"; albumId: string };
+
+export const VARIANTS = ["thumb", "preview", "original"] as const;
+export type Variant = (typeof VARIANTS)[number];
+
+export const MIMES: Record<string, { kind: Kind; ext: string }> = {
+  "image/jpeg": { kind: "image", ext: "jpg" },
+  "image/png": { kind: "image", ext: "png" },
+  "image/webp": { kind: "image", ext: "webp" },
+  "image/gif": { kind: "image", ext: "gif" },
+  "image/avif": { kind: "image", ext: "avif" },
+  "image/heic": { kind: "image", ext: "heic" },
+  "image/heif": { kind: "image", ext: "heif" },
+  "video/mp4": { kind: "video", ext: "mp4" },
+  "video/quicktime": { kind: "video", ext: "mov" },
+  "video/webm": { kind: "video", ext: "webm" },
+};
+
+/** Files above this size go up in parts: Cloudflare rejects request bodies over 100 MB. */
+export const PART_SIZE = 32 * 1024 * 1024;
+export const MAX_BULK = 300;
+export const TRASH_DAYS = 30;
+
+export interface User {
+  id: string;
+  name: string;
+  isAdmin: boolean;
+}
+
+export interface Passkey {
+  id: string;
+  label: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+  /** The one this session signed in with. */
+  current: boolean;
+}
+
+/** What the admin sees about someone: usage, never content. */
+export interface Person extends User {
+  status: "active" | "blocked";
+  photos: number;
+  bytes: number;
+  passkeys: number;
+}
+
+export interface PendingInvite {
+  id: string;
+  name: string;
+  expiresAt: number;
+}
+
+export const INVITE_DAYS = 7;

@@ -1,0 +1,329 @@
+import { Hono, type Context } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { PART_SIZE, VARIANTS, type Variant } from "../shared";
+import * as auth from "./auth";
+import * as library from "./library";
+import { serveMedia } from "./media";
+import * as people from "./people";
+import * as validate from "./validate";
+
+const app = new Hono<auth.AppEnv>();
+const YEAR = 60 * 60 * 24 * 365;
+
+const notFound = (): never => {
+  throw new HTTPException(404, { message: "Not found" });
+};
+
+const signInFirst = (): never => {
+  throw new HTTPException(401, { message: "Sign in to continue" });
+};
+
+const variantOf = (value: string): Variant =>
+  (VARIANTS as readonly string[]).includes(value) ? (value as Variant) : notFound();
+
+app.onError((err, c) => {
+  if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+  console.error(JSON.stringify({ message: "request failed", path: c.req.path, error: err.message, stack: err.stack }));
+  return c.json({ error: "Something went wrong on the server" }, 500);
+});
+app.notFound((c) => c.json({ error: "Not found" }, 404));
+
+// Cross-site writes are refused even though the session cookie is SameSite=Strict.
+app.use(async (c, next) => {
+  const origin = c.req.header("origin");
+  if (c.req.method !== "GET" && c.req.method !== "HEAD" && origin && origin !== new URL(c.req.url).origin) {
+    // `wrangler dev` behind Vite sees another port, so compare against the Host header as well.
+    if (!URL.canParse(origin) || new URL(origin).host !== c.req.header("host")) {
+      throw new HTTPException(403, { message: "Cross-site request refused" });
+    }
+  }
+  await next();
+  if (c.req.path.startsWith("/api/") && !c.res.headers.has("cache-control")) {
+    c.header("cache-control", "no-store");
+  }
+});
+
+// ---- Public: signing in, joining, and albums opened through a share link ----
+
+app.get("/api/session", async (c) => {
+  const user = await auth.getSession(c);
+  return c.json({ user: user && { id: user.id, name: user.name, isAdmin: user.isAdmin } });
+});
+
+app.post("/api/auth/login/options", async (c) => {
+  const { success } = await c.env.LOGIN_LIMIT.limit({ key: c.req.header("cf-connecting-ip") ?? "local" });
+  if (!success) throw new HTTPException(429, { message: "Too many attempts. Wait a minute and try again." });
+  return c.json(await auth.loginOptions(c));
+});
+
+app.post("/api/auth/login/verify", async (c) => {
+  const b = validate.object(await c.req.json());
+  await auth.finishLogin(c, validate.credential(b.response));
+  return c.json({ ok: true });
+});
+
+app.get("/api/invites/:token", async (c) => {
+  const invite = await auth.findInvite(c.env, c.req.param("token"));
+  return c.json({ name: invite.name, enrolled: invite.enrolled === 1 });
+});
+
+/** A link's token decides whose passkey this will be; without one it is the signed-in user's. */
+app.post("/api/auth/register/options", async (c) => {
+  const b = validate.object(await c.req.json());
+  if (b.token !== undefined) {
+    const by = { token: validate.text(b.token, "token", 100), name: validate.text(b.name, "name", 60) };
+    return c.json(await auth.registrationOptions(c, by));
+  }
+  const user = (await auth.getSession(c)) ?? signInFirst();
+  return c.json(await auth.registrationOptions(c, { user }));
+});
+
+app.post("/api/auth/register/verify", async (c) => {
+  const b = validate.object(await c.req.json());
+  const label = validate.text(b.label, "label", 60);
+  await auth.finishRegistration(c, validate.credential(b.response), label, await auth.getSession(c));
+  return c.json({ ok: true });
+});
+
+app.post("/api/logout", async (c) => {
+  await auth.endSession(c);
+  return c.json({ ok: true });
+});
+
+app.get("/api/share/:token", async (c) => {
+  const album = (await library.getSharedAlbum(c.env, c.req.param("token"))) ?? notFound();
+  const page = await library.listPhotos(c.env, album.userId, { album: album.id }, { cursor: c.req.query("cursor") });
+  return c.json({
+    title: album.title,
+    count: album.count,
+    photos: page.photos.map(library.toShared),
+    nextCursor: page.nextCursor,
+  });
+});
+
+app.get("/api/share/:token/media/:id/:variant", async (c) => {
+  const variant = variantOf(c.req.param("variant"));
+  // Originals carry EXIF, including GPS. Share links only ever get the re-encoded copies.
+  if (variant === "original") notFound();
+  const row = (await library.getSharedRow(c.env, c.req.param("token"), c.req.param("id"))) ?? notFound();
+  return serveMedia(c.env, c.req.raw, row, variant, { maxAge: 3600 });
+});
+
+// ---- Everything below needs a session, and only ever touches that user's library ----
+
+app.use(async (c, next) => {
+  c.set("user", (await auth.getSession(c)) ?? signInFirst());
+  await next();
+});
+
+app.get("/media/:id/:variant", async (c) => {
+  const variant = variantOf(c.req.param("variant"));
+  const row = (await library.getRow(c.env, c.var.user.id, c.req.param("id"))) ?? notFound();
+  return serveMedia(c.env, c.req.raw, row, variant, { maxAge: YEAR, download: c.req.query("download") !== undefined });
+});
+
+app.get("/api/summary", async (c) => c.json(await library.summary(c.env, c.var.user.id)));
+
+const filterOf = (query: (name: string) => string | undefined): library.Filter => ({
+  q: query("q")?.slice(0, 200),
+  tag: query("tag"),
+  album: query("album"),
+  kind: query("kind"),
+  favorite: query("favorite") === "1",
+  trash: query("trash") === "1",
+});
+
+app.get("/api/photos", async (c) => {
+  const query = (name: string) => c.req.query(name);
+  return c.json(
+    await library.listPhotos(c.env, c.var.user.id, filterOf(query), {
+      cursor: query("cursor"),
+      before: query("before"),
+      limit: Number(query("limit")),
+    }),
+  );
+});
+
+app.get("/api/months", async (c) => c.json(await library.listMonths(c.env, c.var.user.id, filterOf((name) => c.req.query(name)))));
+
+app.post("/api/photos", async (c) => c.json(await library.reservePhoto(c.env, c.var.user.id, validate.newPhoto(await c.req.json()))));
+
+app.post("/api/photos/bulk", async (c) => {
+  const { ids, op } = validate.bulkRequest(await c.req.json());
+  await library.bulk(c.env, c.var.user.id, ids, op);
+  return c.json({ ok: true });
+});
+
+app.get("/api/photos/:id", async (c) => c.json((await library.getPhoto(c.env, c.var.user.id, c.req.param("id"))) ?? notFound()));
+
+app.patch("/api/photos/:id", async (c) => {
+  const b = validate.object(await c.req.json());
+  const photo = await library.updatePhoto(c.env, c.var.user.id, c.req.param("id"), {
+    description: b.description === undefined ? undefined : validate.text(b.description, "description", 2000, 0),
+    takenAt: b.takenAt === undefined ? undefined : validate.dateTime(b.takenAt),
+    favorite: b.favorite === undefined ? undefined : b.favorite === true,
+    tags: Array.isArray(b.tags) ? b.tags.slice(0, 50).map(validate.tag) : undefined,
+  });
+  return c.json(photo ?? notFound());
+});
+
+// ---- Uploading: reserve a row, send the files, commit ----
+
+/** Finished photos are immutable, so files are only accepted while a row is uploading. */
+async function uploading(c: Context<auth.AppEnv>): Promise<library.PhotoRow> {
+  const row = (await library.getRow(c.env, c.var.user.id, c.req.param("id") ?? "")) ?? notFound();
+  if (row.status !== "uploading") throw new HTTPException(409, { message: "This photo is already uploaded" });
+  return row;
+}
+
+app.put("/api/uploads/:id/:variant", async (c) => {
+  const variant = variantOf(c.req.param("variant"));
+  const row = await uploading(c);
+  const body = c.req.raw.body;
+  const length = Number(c.req.header("content-length"));
+  if (!body || !length) throw new HTTPException(400, { message: "Empty upload" });
+  if (length > PART_SIZE) throw new HTTPException(413, { message: "Send large files in parts" });
+
+  let contentType = row.mime;
+  if (variant !== "original") {
+    contentType = c.req.header("content-type") ?? "";
+    if (contentType !== "image/webp" && contentType !== "image/jpeg") {
+      throw new HTTPException(415, { message: "Previews must be WebP or JPEG" });
+    }
+  } else if (length !== row.size) {
+    throw new HTTPException(400, { message: "File size changed during upload" });
+  }
+  // With a real SHA-256, R2 itself rejects a file that was corrupted on the way.
+  const sha256 = variant === "original" && !row.hash.startsWith("p:") ? row.hash : undefined;
+  await c.env.BUCKET.put(library.objectKey(row, variant), body, { httpMetadata: { contentType }, sha256 });
+  return c.json({ ok: true });
+});
+
+app.post("/api/uploads/:id/multipart", async (c) => {
+  const row = await uploading(c);
+  const upload = await c.env.BUCKET.createMultipartUpload(library.objectKey(row, "original"), {
+    httpMetadata: { contentType: row.mime },
+  });
+  return c.json({ uploadId: upload.uploadId });
+});
+
+app.put("/api/uploads/:id/multipart/:part", async (c) => {
+  const row = await uploading(c);
+  const part = Number(c.req.param("part"));
+  const uploadId = c.req.query("uploadId");
+  if (!c.req.raw.body || !uploadId || !Number.isInteger(part) || part < 1 || part > 10_000) {
+    throw new HTTPException(400, { message: "Malformed part" });
+  }
+  const upload = c.env.BUCKET.resumeMultipartUpload(library.objectKey(row, "original"), uploadId);
+  return c.json(await upload.uploadPart(part, c.req.raw.body));
+});
+
+app.post("/api/uploads/:id/multipart/complete", async (c) => {
+  const row = await uploading(c);
+  const b = validate.object(await c.req.json());
+  const upload = c.env.BUCKET.resumeMultipartUpload(
+    library.objectKey(row, "original"),
+    validate.text(b.uploadId, "uploadId", 2000),
+  );
+  const parts = (Array.isArray(b.parts) ? b.parts : []).map((p) => {
+    const part = validate.object(p);
+    return { partNumber: Number(part.partNumber), etag: validate.text(part.etag, "etag", 200) };
+  });
+  await upload.complete(parts);
+  return c.json({ ok: true });
+});
+
+app.post("/api/uploads/:id/commit", async (c) => {
+  const row = await uploading(c);
+  const photo = await library.commitPhoto(c.env, row);
+  if (!photo) throw new HTTPException(409, { message: "The upload is incomplete" });
+  return c.json(photo);
+});
+
+// ---- Albums ----
+
+app.get("/api/albums", async (c) => c.json(await library.listAlbums(c.env, c.var.user.id)));
+
+app.post("/api/albums", async (c) => {
+  const b = validate.object(await c.req.json());
+  return c.json(await library.createAlbum(c.env, c.var.user.id, validate.text(b.title, "title", 100)), 201);
+});
+
+app.patch("/api/albums/:id", async (c) => {
+  const id = c.req.param("id");
+  const b = validate.object(await c.req.json());
+  if (b.title !== undefined) await library.renameAlbum(c.env, c.var.user.id, id, validate.text(b.title, "title", 100));
+  if (typeof b.shared === "boolean") await library.setSharing(c.env, c.var.user.id, id, b.shared);
+  return c.json((await library.getAlbum(c.env, c.var.user.id, id)) ?? notFound());
+});
+
+app.delete("/api/albums/:id", async (c) => {
+  await library.deleteAlbum(c.env, c.var.user.id, c.req.param("id"));
+  return c.json({ ok: true });
+});
+
+// ---- Your account ----
+
+app.get("/api/account/passkeys", async (c) => c.json(await people.listPasskeys(c.env, c.var.user)));
+
+app.patch("/api/account", async (c) => {
+  const b = validate.object(await c.req.json());
+  await people.rename(c.env, c.var.user.id, validate.text(b.name, "name", 60));
+  return c.json({ ok: true });
+});
+
+app.delete("/api/account/passkeys/:id", async (c) => {
+  if (!(await people.removePasskey(c.env, c.var.user.id, c.req.param("id")))) {
+    throw new HTTPException(409, { message: "Add another passkey before removing this one." });
+  }
+  return c.json({ ok: true });
+});
+
+app.post("/api/account/link", async (c) => c.json({ token: await auth.createInvite(c.env, c.var.user.name, c.var.user.id) }));
+
+// ---- People, for the admin ----
+
+app.use("/api/people/*", async (c, next) => {
+  if (!c.var.user.isAdmin) throw new HTTPException(403, { message: "Only the admin can manage people" });
+  await next();
+});
+
+app.get("/api/people", async (c) => c.json(await people.listPeople(c.env)));
+
+app.post("/api/people/invites", async (c) => {
+  const b = validate.object(await c.req.json());
+  return c.json({ token: await auth.createInvite(c.env, validate.text(b.name, "name", 60), null) }, 201);
+});
+
+app.delete("/api/people/invites/:id", async (c) => {
+  await people.cancelInvite(c.env, c.req.param("id"));
+  return c.json({ ok: true });
+});
+
+/** For someone who lost every device: a link that adds a new passkey to their account. */
+app.post("/api/people/:id/link", async (c) => {
+  const person = (await people.findPerson(c.env, c.req.param("id"))) ?? notFound();
+  return c.json({ token: await auth.createInvite(c.env, person.name, person.id) }, 201);
+});
+
+app.patch("/api/people/:id", async (c) => {
+  const b = validate.object(await c.req.json());
+  if (!(await people.setBlocked(c.env, c.req.param("id"), b.blocked === true))) notFound();
+  return c.json({ ok: true });
+});
+
+app.delete("/api/people/:id", async (c) => {
+  if (!(await people.deletePerson(c.env, c.req.param("id")))) {
+    throw new HTTPException(409, { message: "Block this person before deleting them." });
+  }
+  c.executionCtx.waitUntil(library.purge(c.env));
+  return c.json({ ok: true });
+});
+
+export default {
+  fetch: app.fetch,
+  async scheduled(_controller, env) {
+    const purged = await library.purge(env);
+    console.log(JSON.stringify({ message: "purge finished", purged }));
+  },
+} satisfies ExportedHandler<Env>;

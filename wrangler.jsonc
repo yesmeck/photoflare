@@ -1,0 +1,27 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "photos",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/media/*"]
+  },
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "photos" }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "photos",
+      "database_id": "c8ea6f5a-0fa7-486d-b3f1-54bcb115c8c1",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ratelimits": [
+    { "name": "LOGIN_LIMIT", "namespace_id": "7401", "simple": { "limit": 10, "period": 60 } }
+  ],
+  // Daily: empty 30-day-old trash and abandoned uploads
+  "triggers": { "crons": ["17 3 * * *"] }
+}

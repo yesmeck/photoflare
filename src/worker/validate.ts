@@ -1,0 +1,94 @@
+import { HTTPException } from "hono/http-exception";
+import { MAX_BULK, MIMES, type BulkAction, type NewPhoto } from "../shared";
+
+const bad = (message: string): never => {
+  throw new HTTPException(400, { message });
+};
+
+export function object(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : bad("Expected a JSON object");
+}
+
+export function text(value: unknown, name: string, max: number, min = 1): string {
+  if (typeof value !== "string") return bad(`${name} must be text`);
+  const trimmed = value.trim();
+  if (trimmed.length < min || trimmed.length > max) return bad(`${name} must be ${min}–${max} characters`);
+  return trimmed;
+}
+
+function optionalText(value: unknown, name: string): string | null {
+  return value == null || value === "" ? null : text(value, name, 200);
+}
+
+function number(value: unknown, name: string, min: number, max: number): number {
+  return typeof value === "number" && value >= min && value <= max ? value : bad(`${name} is out of range`);
+}
+
+export function dateTime(value: unknown): string {
+  return typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value) &&
+    new Date(`${value}Z`).toJSON()?.slice(0, 19) === value
+    ? value
+    : bad("takenAt must be a real date, YYYY-MM-DDTHH:MM:SS");
+}
+
+export function tag(value: unknown): string {
+  return text(value, "tag", 50).toLowerCase().replace(/\s+/g, " ");
+}
+
+export function newPhoto(body: unknown): NewPhoto {
+  const b = object(body);
+  const mime = text(b.mime, "mime", 50);
+  if (!Object.hasOwn(MIMES, mime)) bad(`${mime} files are not supported`);
+  const hash = text(b.hash, "hash", 80);
+  if (!/^(p:)?[0-9a-f]{64}$/.test(hash)) bad("hash is malformed");
+  const located = b.lat != null && b.lon != null;
+  return {
+    hash,
+    mime,
+    filename: text(b.filename, "filename", 255),
+    size: Math.trunc(number(b.size, "size", 1, 50 * 1024 ** 3)),
+    width: Math.trunc(number(b.width, "width", 1, 100_000)),
+    height: Math.trunc(number(b.height, "height", 1, 100_000)),
+    duration: b.duration == null ? null : number(b.duration, "duration", 0, 1e7),
+    takenAt: dateTime(b.takenAt),
+    lat: located ? number(b.lat, "lat", -90, 90) : null,
+    lon: located ? number(b.lon, "lon", -180, 180) : null,
+    camera: optionalText(b.camera, "camera"),
+    lens: optionalText(b.lens, "lens"),
+    exposure: optionalText(b.exposure, "exposure"),
+  };
+}
+
+export function bulkRequest(body: unknown): { ids: string[]; op: BulkAction } {
+  const b = object(body);
+  const ids = b.ids;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_BULK || !ids.every((id) => typeof id === "string")) {
+    return bad(`ids must list 1–${MAX_BULK} photos`);
+  }
+  switch (b.action) {
+    case "favorite":
+    case "unfavorite":
+    case "trash":
+    case "restore":
+    case "delete":
+      return { ids, op: { action: b.action } };
+    case "tag":
+      return { ids, op: { action: "tag", tag: tag(b.tag) } };
+    case "album-add":
+    case "album-remove":
+      return { ids, op: { action: b.action, albumId: text(b.albumId, "albumId", 40) } };
+    default:
+      return bad("Unknown action");
+  }
+}
+
+/** Shape only; the WebAuthn library checks everything inside. */
+export function credential<T extends { id: string; response: object }>(value: unknown): T {
+  const b = object(value);
+  object(b.response);
+  text(b.id, "id", 2000);
+  return b as unknown as T;
+}
