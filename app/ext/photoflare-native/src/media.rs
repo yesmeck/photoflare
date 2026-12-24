@@ -87,10 +87,9 @@ pub fn prepare(original: &mut Original, still: impl FnOnce() -> Option<Vec<u8>>)
     }
 
     let facts = if video { Facts::default() } else { read_exif(&mut original.file) };
-    let taken = facts.taken.clone().unwrap_or_else(|| {
-        let recorded = if video { mp4_time(&mut original.file).ok().flatten() } else { None };
-        local_time(recorded.unwrap_or(original.time))
-    });
+    let recorded = if video { mp4_time(&mut original.file).ok().flatten() } else { None };
+    let date_known = facts.taken.is_some() || recorded.is_some();
+    let taken = facts.taken.clone().unwrap_or_else(|| local_time(recorded.unwrap_or(original.time)));
 
     let own_decoder = matches!(original.mime, "image/jpeg" | "image/png" | "image/webp" | "image/gif");
     let picture = if own_decoder {
@@ -119,7 +118,7 @@ pub fn prepare(original: &mut Original, still: impl FnOnce() -> Option<Vec<u8>>)
     Ok(Prepared {
         meta: json!({
             "hash": hash, "filename": last_chars(&original.name, 255), "mime": original.mime, "size": size,
-            "width": width, "height": height, "duration": original.duration, "takenAt": taken,
+            "width": width, "height": height, "duration": original.duration, "takenAt": taken, "dateKnown": date_known,
             "lat": facts.place.map(|p| p.0), "lon": facts.place.map(|p| p.1),
             "camera": facts.camera, "lens": facts.lens, "exposure": facts.exposure,
         }),
@@ -378,6 +377,7 @@ mod tests {
         assert_eq!((size(&big.preview), size(&big.thumb)), ((2560, 1280), (640, 320)));
         assert_eq!((&big.meta["width"], &big.meta["height"]), (&json!(3000), &json!(1500)));
         let little = prepare(&mut original(&jpeg(40, 30), "little.jpg"), || None).unwrap();
+        assert_eq!(little.meta["dateKnown"], false);
         assert_eq!((size(&little.preview), size(&little.thumb)), ((40, 30), (40, 30)));
     }
 
@@ -401,6 +401,7 @@ mod tests {
         assert_eq!(meta["takenAt"], "2023-07-04T18:30:05");
         assert_eq!(meta["exposure"], "1/250 s · f/2.8 · ISO 400");
         assert_eq!((&meta["width"], &meta["height"]), (&json!(40), &json!(80)));
+        assert_eq!(meta["dateKnown"], true);
         assert!((meta["lat"].as_f64().unwrap() + 33.858333).abs() < 1e-4);
         assert!((meta["lon"].as_f64().unwrap() - 151.2).abs() < 1e-4);
     }
@@ -420,6 +421,7 @@ mod tests {
         video.extend([0; 64]);
         let ready = prepare(&mut original(&video, "clip.mp4"), || None).unwrap();
         assert_eq!(ready.meta["takenAt"], local_time(1_700_000_000_000));
+        assert_eq!(ready.meta["dateKnown"], true);
         assert!(!ready.thumb.is_empty());
         assert!(prepare(&mut original(b"not an image", "x.jpg"), || None).is_err());
         assert!(prepare(&mut original(b"heic bytes", "x.heic"), || None).is_err());

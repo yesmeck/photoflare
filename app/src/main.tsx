@@ -8,7 +8,7 @@ import { Account, pageOrigin } from "./account";
 import { mediaUrl } from "./api";
 import { Backup } from "./backup";
 import { device, followDevice, pending, startDevice } from "./device";
-import { formatBytes, formatMonth, nextMonth, plural } from "./format";
+import { formatBytes, formatDayOfYear, formatMonth, nextMonth, plural, yearsAgo } from "./format";
 import { Grid, LoadFailed, Timeline } from "./grid";
 import { createLibrary, type Library, type View as Page } from "./library";
 import { back, canGoBack, go, isWeb, onBackButton, route, withQuery } from "./route";
@@ -20,12 +20,13 @@ const EMPTY_TEXT: Record<string, [string, string]> = {
   all: ["Your library is empty", canUpload ? "Drop photos, videos or whole folders here, or use Upload." : "Open Back up to add the photos on this device."],
   favorites: ["No favorites yet", "Open a photo and tap its heart to keep it here."],
   videos: ["No videos yet", "Videos you add show up here as well as in the library."],
+  memories: ["Nothing from this day yet", "Photos taken on today’s date in earlier years show up here. Ones whose file doesn’t say when it was taken are left out."],
   trash: ["The trash is empty", `Deleted photos wait here for ${TRASH_DAYS} days before they’re gone for good.`],
   album: ["This album is empty", "Select some photos in the library and choose Add to album."],
   tag: ["Nothing has this tag", "Tags are added from a photo’s details."],
 };
 const TITLES: Record<string, string> = {
-  all: "Library", favorites: "Favorites", videos: "Videos", trash: "Trash", albums: "Albums", account: "Account", backup: "Back up",
+  all: "Library", favorites: "Favorites", videos: "Videos", trash: "Trash", albums: "Albums", account: "Account", backup: "Back up", memories: "On this day",
 };
 
 const prevMonth = (before: string) => {
@@ -43,7 +44,7 @@ export function Main(props: { user: User; onUserChange: () => void; onSignOut: (
     const view = lib.view();
     return view.kind === "album" ? (lib.album()?.title ?? "Album") : view.kind === "tag" ? view.value : TITLES[view.kind]!;
   };
-  const timeline = () => isWide() && lib.hasPhotos() && (lib.months()?.length ?? 0) > 1;
+  const timeline = () => isWide() && lib.hasPhotos() && lib.view().kind !== "memories" && (lib.months()?.length ?? 0) > 1;
   const bottom = () => (isWide() ? 100 : 40) + (lib.selected().size ? 60 : 0);
 
   onBackButton(() => {
@@ -93,6 +94,7 @@ export function Main(props: { user: User; onUserChange: () => void; onSignOut: (
               loadMore={lib.feed.loadMore}
               header={<PageHead lib={lib} title={title()} />}
               empty={<NoPhotos lib={lib} />}
+              dayLabel={lib.view().kind === "memories" ? (takenAt) => `${yearsAgo(lib.today(), takenAt)} · ${takenAt.slice(0, 4)}` : undefined}
               footer={
                 <If when={lib.feed.error() && lib.feed.photos().length > 0}>
                   <LoadFailed error={lib.feed.error()} onRetry={lib.feed.retry} />
@@ -124,15 +126,16 @@ const PLACES: { to: string; kind: Page["kind"]; icon: IconName; label: string }[
   { to: "/", kind: "all", icon: "library", label: "Library" },
   { to: "/favorites", kind: "favorites", icon: "heart", label: "Favorites" },
   { to: "/videos", kind: "videos", icon: "video", label: "Videos" },
+  { to: "/memories", kind: "memories", icon: "clock", label: "Memories" },
   { to: "/albums", kind: "albums", icon: "album", label: "Albums" },
   { to: "/trash", kind: "trash", icon: "trash", label: "Trash" },
 ];
 
 function Sidebar(props: { lib: Library }) {
-  const { view, summary, albums, albumId } = props.lib;
+  const { view, summary, memories, albums, albumId } = props.lib;
   const count = (kind: Page["kind"]) => {
     const s = summary();
-    const n = kind === "all" ? s?.photos : kind === "favorites" ? s?.favorites : kind === "videos" ? s?.videos : kind === "trash" ? s?.trash : albums()?.length;
+    const n = kind === "all" ? s?.photos : kind === "favorites" ? s?.favorites : kind === "videos" ? s?.videos : kind === "trash" ? s?.trash : kind === "memories" ? memories()?.reduce((sum, m) => sum + m.count, 0) : albums()?.length;
     return n ? n.toLocaleString() : "";
   };
   const tag = () => {
@@ -187,11 +190,11 @@ function Place(props: { icon?: IconName; label: string; note?: string; current: 
   );
 }
 
-/** Narrow windows: favorites, videos, tags and the trash are on the Albums page. */
+/** Narrow windows: favorites, videos, memories, tags and the trash are on the Albums page. */
 function Tabs(props: { lib: Library }) {
   const tabs: { to: string; kinds: Page["kind"][]; icon: IconName; label: string }[] = [
     { to: "/", kinds: ["all"], icon: "library", label: "Library" },
-    { to: "/albums", kinds: ["albums", "album", "favorites", "videos", "tag", "trash"], icon: "album", label: "Albums" },
+    { to: "/albums", kinds: ["albums", "album", "favorites", "videos", "memories", "tag", "trash"], icon: "album", label: "Albums" },
     ...(isWeb ? [] : [{ to: "/backup", kinds: ["backup"] as Page["kind"][], icon: "device" as const, label: "Back up" }]),
     { to: "/account", kinds: ["account"], icon: "person", label: "Account" },
   ];
@@ -292,6 +295,12 @@ function PageHead(props: { lib: Library; title: string }) {
           </View>
         </If>
       </View>
+      <If when={lib.view().kind === "memories"}>
+        <Hint>{`Taken on ${formatDayOfYear(lib.today())} in earlier years.`}</Hint>
+      </If>
+      <If when={lib.view().kind === "all" && !lib.q() && !lib.before() && lib.memories()?.length}>
+        <Memories lib={lib} />
+      </If>
       <If when={lib.view().kind === "trash" && lib.feed.photos().length > 0}>
         <Hint>{`Items are deleted for good ${TRASH_DAYS} days after you trash them.`}</Hint>
       </If>
@@ -301,6 +310,34 @@ function PageHead(props: { lib: Library; title: string }) {
           <TextButton label="Back to newest" onPress={() => go(withQuery({ before: null }))} />
         </View>
       </If>
+    </View>
+  );
+}
+
+/** What the library opens with on days that have something to look back on. */
+function Memories(props: { lib: Library }) {
+  const { memories, today } = props.lib;
+  return (
+    <View class="gap-2 pt-3">
+      <View class="flex-row items-center gap-3">
+        <Text role="header" class="text-sm font-semibold text-foreground">On this day</Text>
+        <TextButton label="See all" onPress={() => go("/memories")} />
+      </View>
+      <Scroll horizontal scrollbar={false} testID="memories">
+        <View class="flex-row gap-2">
+          <Each of={memories()} key={(m) => m.year}>
+            {(m) => (
+              <Press role="link" accessibilityLabel={`${yearsAgo(today(), m().year)}, ${plural(m().count, "item")}`} onPress={() => go("/memories")} class="h-[132px] w-[108px] overflow-hidden rounded-lg bg-muted active:opacity-80 focus-visible:outline-2 focus-visible:outline-ring">
+                <Image src={mediaUrl(m().coverId, "thumb")} class="h-full w-full" />
+                <View class="pointer-events-none absolute inset-x-0 bottom-0 bg-black/50 px-2 py-1.5">
+                  <Text class="text-[13px] font-semibold text-stage-foreground">{yearsAgo(today(), m().year)}</Text>
+                  <Text class="text-[12px] text-stage-foreground">{plural(m().count, "item")}</Text>
+                </View>
+              </Press>
+            )}
+          </Each>
+        </View>
+      </Scroll>
     </View>
   );
 }

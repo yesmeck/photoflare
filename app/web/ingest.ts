@@ -98,7 +98,7 @@ async function readImage(file: File, mime: string): Promise<Media> {
   const [bitmap, exif] = await Promise.all([decode(file, mime), readExif(file, mime)]);
   try {
     return {
-      meta: { width: bitmap.width, height: bitmap.height, duration: null, ...exif, takenAt: exif.takenAt ?? localTime(new Date(file.lastModified)) },
+      meta: { width: bitmap.width, height: bitmap.height, duration: null, ...exif, takenAt: exif.takenAt ?? localTime(new Date(file.lastModified)), dateKnown: exif.takenAt !== null },
       thumb: await render(bitmap, bitmap.width, bitmap.height, THUMB_EDGE, 0.8),
       preview: await render(bitmap, bitmap.width, bitmap.height, PREVIEW_EDGE, 0.85),
     };
@@ -208,7 +208,7 @@ function localTime(date: Date): string {
 
 async function readVideo(file: File): Promise<Media> {
   const recorded = await mp4Time(file);
-  const base = { takenAt: localTime(recorded ?? new Date(file.lastModified)), lat: null, lon: null, camera: null, lens: null, exposure: null };
+  const base = { takenAt: localTime(recorded ?? new Date(file.lastModified)), dateKnown: recorded !== null, lat: null, lon: null, camera: null, lens: null, exposure: null };
   const url = URL.createObjectURL(file);
   const video = document.createElement("video");
   try {

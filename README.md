@@ -7,6 +7,7 @@ One app for phones, tablets, computers and the web, from one codebase in `app/`,
 
 - Upload photos, videos and folders by drag and drop. Exact duplicates are skipped.
 - Back up the photos on a phone, tablet or computer, then remove the copies that are safely stored.
+- Look back at photos taken on today's date in earlier years.
 - Browse by date, search, tag, favorite, group into albums.
 - Share an album by link. Visitors get resized copies with no location or camera data, never originals.
 - Everyone signs in with a passkey and has their own library. The admin sees how much people store, not what.
@@ -71,6 +72,13 @@ visible at commit, which checks that all three files are in R2. Files over 32 MB
 `src/worker/library.ts` owns all photo and album access and filters every query by user; `src/worker/auth.ts` owns
 passkeys, sessions and links; `src/worker/devices.ts` owns connected apps. Before upload, `app/web/ingest.ts` prepares
 files in a browser and `app/ext/photoflare-native` does everywhere else.
+
+## Memories
+
+"On this day" goes by the calendar of the device you look at it on and the date the camera wrote down. Photos from 29
+February also show up on the 28th in years without one. Files that don't say when they were taken only have the date
+they last changed, so they are left out until you set a date in their details. For photos uploaded before the library
+kept track of that, it can't tell the difference and shows them.
 
 ## Backups
 

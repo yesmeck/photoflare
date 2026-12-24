@@ -25,7 +25,8 @@ it("moves an existing library to the admin without losing anything", async () =>
   await applyD1Migrations(env.DB, [init!, ...rest]);
   const after = await read();
   expect(after.slice(0, 2).flat().every((row) => row.user_id === "owner")).toBe(true);
-  expect(after.map((rows) => rows.map(({ user_id: _, ...row }) => row))).toEqual(before);
+  // Later migrations may add columns, but never change what was there.
+  expect(after).toMatchObject(before);
   expect((await env.DB.prepare("PRAGMA foreign_key_check").all()).results).toEqual([]);
 
   // The rebuilt foreign keys still cascade.
