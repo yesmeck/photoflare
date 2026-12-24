@@ -5,16 +5,14 @@ import { INVITE_DAYS, type Device, type Passkey, type PendingInvite, type Person
 import { connection, send } from "./api";
 import { createResource } from "./feed";
 import { formatBytes, plural } from "./format";
-import { isWeb } from "./route";
+import { isWeb, page } from "./route";
 import { createAction } from "./signin";
 import { askConfirm, askText, Button, ErrorText, Heading, Hint, showLink, TextButton } from "./ui";
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const joinUrl = (token: string) => `${pageOrigin()}/join/${token}`;
-/** The address people open, which only a browser knows for itself. */
-let origin = "";
-if (isWeb) void host.call("origin").then((o) => (origin = String(o)));
-export const pageOrigin = () => connection()?.server ?? origin;
+/** The address people open. */
+export const pageOrigin = () => connection()?.server ?? page().origin;
 
 function Section(props: { title: string; actions?: JSX.Element; hint?: string; children?: JSX.Element }) {
   return (
@@ -56,8 +54,8 @@ export function Account(props: { user: User; bottom: number; onUserChange: () =>
     if (sure) props.onSignOut();
   };
   return (
-    <Scroll class="flex-1" testID="account">
-      <View class="max-w-[720px]" style={{ paddingBottom: props.bottom }}>
+    <Scroll class="-mr-4 flex-1" testID="account">
+      <View class="max-w-[736px] pr-4" style={{ paddingBottom: props.bottom }}>
         <ErrorText>{error()}</ErrorText>
         <Section
           title={props.user.name}

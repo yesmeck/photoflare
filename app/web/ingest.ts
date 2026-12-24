@@ -113,7 +113,7 @@ async function decode(file: File, mime: string): Promise<ImageBitmap> {
   } catch {
     if (mime !== "image/heic" && mime !== "image/heif") throw new Error("This image is damaged or can’t be read");
     // Only Safari reads HEIC natively. The decoder is about 3 MB, so it loads on first need.
-    const { heicTo } = await import("heic-to/csp");
+    const { heicTo } = (await import(/* @vite-ignore */ "/heic.js" as string)) as typeof import("heic-to/csp");
     try {
       return await heicTo({ blob: file, type: "bitmap" });
     } catch {

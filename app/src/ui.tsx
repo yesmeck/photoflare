@@ -8,6 +8,9 @@ export type { IconName };
 
 type Tone = keyof Tokens;
 
+/** The margin beside a page, which its list runs into so the scrollbar covers nothing. */
+export const EDGE_GAP = 16;
+
 /** Wide windows have a sidebar; narrow ones have tabs at the bottom. */
 export const isWide = () => windowSize().width >= 760;
 
@@ -33,7 +36,7 @@ export function IconButton(props: {
       onPress={props.onPress}
       class={`h-11 w-11 items-center justify-center rounded-lg hover:bg-muted-foreground/20 active:bg-muted-foreground/30 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-ring ${props.class ?? ""}`}
     >
-      <Icon name={props.icon} filled={props.filled} tone={props.pressed ? "primary" : props.tone} />
+      <Icon name={props.icon} filled={props.filled} tone={props.pressed ? (props.tone?.startsWith("stage") ? "stage-primary" : "primary") : props.tone} />
     </Press>
   );
 }
@@ -134,7 +137,7 @@ export function toast(text: string, undo?: () => void) {
 export function Toasts() {
   return (
     <If when={message()}>
-      <View class="pointer-events-box-none absolute inset-x-3 items-center" style={{ bottom: safeArea().bottom + (isWide() ? 24 : 76), zIndex: 50 }}>
+      <View class="absolute inset-x-3 items-center" style={{ bottom: safeArea().bottom + (isWide() ? 24 : 76), zIndex: 50, pointerEvents: "box-none" }}>
         <View testID="toast" accessibilityLiveRegion="polite" class="max-w-full flex-row items-center gap-3 rounded-lg bg-foreground px-4 py-2.5 shadow-lg">
           <Text class="shrink text-[15px] text-background">{message()?.text ?? ""}</Text>
           <If when={message()?.undo}>
@@ -249,7 +252,7 @@ const ConfirmForm = (props: { ask: ConfirmQuestion; answer: (value: string | nul
     <Hint>{props.ask.body}</Hint>
     <Actions>
       <Button label="Cancel" onPress={() => props.answer(null)} />
-      <Button primary label={props.ask.confirm} onPress={() => props.answer("yes")} />
+      <Button testID="confirm" primary label={props.ask.confirm} onPress={() => props.answer("yes")} />
     </Actions>
   </>
 );

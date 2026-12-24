@@ -1,11 +1,11 @@
 // One photo over everything: always dark, swiped or stepped through, zoomed with a pinch.
 import { computed, effect, Image, keymap, List, openUrl, Scroll, signal, Text, untracked, Video, View, type JSX, type ListRef } from "nsh";
 import { Button as Press, Input } from "nsh/base";
-import { BackHandler } from "nsh/mobile";
 
 import type { Photo, SharedPhoto } from "../../src/shared";
 import { formatBytes, formatDay, plural } from "./format";
 import type { Edit } from "./library";
+import { onBackButton } from "./route";
 import { asking, Icon, IconButton, isWide, Suggestions } from "./ui";
 
 type ViewerPhoto = Pick<SharedPhoto, "id" | "kind" | "takenAt" | "description">;
@@ -58,7 +58,7 @@ export function Viewer<T extends ViewerPhoto>(props: {
   keymap.bind("f", key(() => props.onKey?.("f")), keys);
   keymap.bind("i", key(() => props.onKey?.("i")), keys);
   keymap.bind("delete", key(() => props.onKey?.("delete")), keys);
-  BackHandler.on("press", () => (props.onClose(), true));
+  onBackButton(() => (props.onClose(), true));
 
   return (
     <View testID="viewer" role="dialog" accessibilityLabel={formatDay(props.photo.takenAt)} class="absolute inset-0 bg-stage" style={{ zIndex: 20 }}>

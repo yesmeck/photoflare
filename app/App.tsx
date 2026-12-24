@@ -2,7 +2,7 @@ import { mount, signal, UrlScheme, View } from "nsh";
 import { Window } from "nsh/desktop";
 
 import type { User } from "../src/shared";
-import { loadConnection, request, send, setConnection, setSignedOutHandler } from "./src/api";
+import { ApiError, loadConnection, request, send, setConnection, setSignedOutHandler } from "./src/api";
 import { forgetDevice } from "./src/device";
 import { Main } from "./src/main";
 import { isWeb, restart, route } from "./src/route";
@@ -23,7 +23,8 @@ function Gate(props: { joining?: string }) {
       await loadConnection();
       user.set((await request<{ user: User | null }>("/api/session")).user);
     } catch (err) {
-      if (user() !== null) error.set((err as Error).message);
+      // Signed out is already handled.
+      if (!(err instanceof ApiError && err.status === 401)) error.set((err as Error).message);
     }
   };
   const leave = async () => {
@@ -31,8 +32,8 @@ function Gate(props: { joining?: string }) {
       await forgetDevice();
       await setConnection(null);
     }
-    restart();
     user.set(null);
+    restart();
   };
   setSignedOutHandler(() => void leave());
   const signOut = async () => {

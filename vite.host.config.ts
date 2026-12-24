@@ -1,11 +1,13 @@
 import { defineConfig } from "vite";
 
-/** The app's browser half, as the one self-contained module `nsh` ships beside it. */
-export default defineConfig({
+/**
+ * The browser half of the app, each file self-contained: `nsh` ships host.js as it is, and host.js loads heic.js,
+ * which is large, only for people who pick a HEIC file.
+ */
+export default defineConfig(({ mode }) => ({
   publicDir: false,
   build: {
-    target: "es2023", outDir: "app/web", emptyOutDir: false, chunkSizeWarningLimit: 4000,
-    lib: { entry: "app/web/host.ts", formats: ["es"], fileName: () => "host.js" },
-    rollupOptions: { output: { inlineDynamicImports: true } },
+    target: "es2023", outDir: mode === "heic" ? "dist" : "app/web", emptyOutDir: false, chunkSizeWarningLimit: 4000,
+    lib: { entry: `app/web/${mode}.ts`, formats: ["es"], fileName: () => `${mode}.js` },
   },
-});
+}));

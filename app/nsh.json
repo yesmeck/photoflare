@@ -9,5 +9,12 @@
   "schemes": ["photoflare"],
   "window": { "title": "Photoflare", "defaultSize": { "width": 1240, "height": 820 }, "minSize": { "width": 380, "height": 520 } },
   "web": { "base": "/", "host": "./web/host.js" },
+  "capabilities": {
+    "network": { "hosts": ["*"] },
+    "clipboard": true,
+    "openUrl": { "schemes": ["https", "http", "photoflare"] },
+    "windows": { "kinds": ["normal"], "max": 1 },
+    "host": ["page", "back", "download", "busy", "passkey.*", "files.*"]
+  },
   "dependencies": { "photoflare-native": { "path": "ext/photoflare-native" } }
 }

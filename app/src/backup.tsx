@@ -9,7 +9,7 @@ import {
   allowAccess, backUp, cleanable, cleanUp, confirmStored, device, entrySize, isDone, pause, pending, retryFailed, scan, setSettings, waiting,
 } from "./device";
 import { formatBytes, plural } from "./format";
-import { askChoice, askConfirm, Button, Heading, Hint, Icon, TextButton, toast } from "./ui";
+import { askChoice, askConfirm, Button, EDGE_GAP, Heading, Hint, Icon, TextButton, toast } from "./ui";
 
 const here = platform.desktop ? "this computer" : platform.idiom === "pad" ? "this tablet" : "this phone";
 const EDGE = 104;
@@ -225,8 +225,8 @@ export function Backup(props: { width: number; bottom: number }) {
       estimatedItemSize={EDGE + 4}
       onRefresh={platform.desktop ? undefined : () => void scan()}
       refreshing={device.scanning()}
-      contentStyle={{ paddingBottom: props.bottom }}
-      style={{ flex: 1 }}
+      contentStyle={{ paddingBottom: props.bottom, paddingRight: EDGE_GAP }}
+      style={{ flex: 1, marginRight: -EDGE_GAP }}
       header={
         <View class="max-w-[640px] gap-3 pb-4 pt-2">
           <If when={platform.desktop}><Folders /></If>

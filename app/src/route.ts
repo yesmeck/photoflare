@@ -1,7 +1,12 @@
 // Where the person is, as a path: the address bar in a browser, a stack of the app's own elsewhere.
 import { host, platform, signal, UrlScheme } from "nsh";
+import { BackHandler } from "nsh/mobile";
 
 export const isWeb = platform.os === "web";
+
+/** What only a browser's page knows: its own address, and whether there's a pointer that can hover. */
+export const page = signal({ origin: "", hover: platform.desktop });
+if (isWeb) void host.call("page").then((found) => page.set(found as { origin: string; hover: boolean }));
 
 const pathOf = (address: string | null) => {
   if (!address) return "/";
@@ -29,6 +34,11 @@ export function back(fallback = "/") {
   else current.set(past.pop()!);
 }
 export const canGoBack = () => past.length > 0;
+
+/** Android's back button or gesture; `true` keeps the app from closing. The latest listener is asked first. */
+export function onBackButton(listener: () => boolean) {
+  if (platform.os === "android") BackHandler.on("press", listener);
+}
 
 /** Starts over, for another account. */
 export function restart() {

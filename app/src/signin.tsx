@@ -162,7 +162,7 @@ export function Connect(props: { onDone: () => void; link: () => string | null }
     run(async () => {
       const now = attempt();
       if (!now) throw new Error("Start again from this device");
-      const keys = await send<{ token: string; mediaKey: string }>("POST", "/api/devices/connect", { code: text.trim(), verifier: now.verifier }, now.server);
+      const keys = await send<{ token: string; mediaKey: string }>("POST", "/api/devices/connect", { code: text.replace(/\s+/g, ""), verifier: now.verifier }, now.server);
       await Storage.removeItem("connecting");
       await setConnection({ server: now.server, ...keys } satisfies Connection);
       props.onDone();

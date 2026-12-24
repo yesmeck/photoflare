@@ -1,7 +1,6 @@
 // The signed-in app: a sidebar or tabs around whichever page the address names.
 import { effect, host, Image, keymap, openUrl, safeArea, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
 import { Button as Press, Input } from "nsh/base";
-import { BackHandler } from "nsh/mobile";
 import { Head } from "nsh/web";
 
 import { TRASH_DAYS, type Album, type User } from "../../src/shared";
@@ -12,7 +11,7 @@ import { device, followDevice, pending, startDevice } from "./device";
 import { formatBytes, formatMonth, nextMonth, plural } from "./format";
 import { Grid, LoadFailed, Timeline } from "./grid";
 import { createLibrary, type Library, type View as Page } from "./library";
-import { back, canGoBack, go, isWeb, route, withQuery } from "./route";
+import { back, canGoBack, go, isWeb, onBackButton, route, withQuery } from "./route";
 import { askChoice, askConfirm, Button, Empty, Hint, Icon, IconButton, isWide, showLink, TextButton, Title, type IconName } from "./ui";
 import { canUpload, createUploads, UploadPanel, type Uploads } from "./uploads";
 import { Details, Viewer } from "./viewer";
@@ -47,7 +46,7 @@ export function Main(props: { user: User; onUserChange: () => void; onSignOut: (
   const timeline = () => isWide() && lib.hasPhotos() && (lib.months()?.length ?? 0) > 1;
   const bottom = () => (isWide() ? 100 : 40) + (lib.selected().size ? 60 : 0);
 
-  BackHandler.on("press", () => {
+  onBackButton(() => {
     if (lib.selected().size) lib.selected.set(new Set());
     else if (canGoBack()) back();
     else return false;
@@ -175,6 +174,7 @@ function Place(props: { icon?: IconName; label: string; note?: string; current: 
   return (
     <Press
       role="link"
+      testID={`place-${props.label}`}
       accessibilityLabel={props.label}
       selected={props.current}
       onPress={props.onPress}
@@ -341,8 +341,8 @@ function Albums(props: { lib: Library; width: number; bottom: number; title: str
   const columns = () => Math.max(2, Math.floor((props.width + 16) / 206));
   const size = () => (props.width - (columns() - 1) * 16) / columns();
   return (
-    <Scroll class="flex-1" testID="albums">
-      <View class="gap-5" style={{ paddingBottom: props.bottom }}>
+    <Scroll class="-mr-4 flex-1" testID="albums">
+      <View class="gap-5 pr-4" style={{ paddingBottom: props.bottom }}>
         <PageHead lib={lib} title={props.title} />
         <If when={!isWide()}>
           <View class="gap-0.5">
@@ -391,7 +391,7 @@ function Selection(props: { lib: Library }) {
   const allFavorite = () => lib.feed.photos().every((p) => !lib.selected().has(p.id) || p.favorite);
   return (
     <If when={lib.selected().size > 0 && !lib.photo()}>
-      <View class="pointer-events-box-none absolute inset-x-2 items-center" style={{ bottom: safeArea().bottom + (isWide() ? 20 : 66), zIndex: 9 }}>
+      <View class="absolute inset-x-2 items-center" style={{ bottom: safeArea().bottom + (isWide() ? 20 : 66), zIndex: 9, pointerEvents: "box-none" }}>
         <View testID="selection" role="toolbar" accessibilityLabel="Selected photos" class="max-w-full flex-row flex-wrap items-center justify-center rounded-xl border border-border bg-card px-1.5 py-1 shadow-xl">
           <IconButton icon="close" label="Clear selection" onPress={() => lib.selected.set(new Set())} />
           <Text class="px-1 text-[15px] font-semibold text-card-foreground">{`${lib.selected().size} selected`}</Text>

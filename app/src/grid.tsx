@@ -4,7 +4,8 @@ import { Button as Press } from "nsh/base";
 
 import type { Month, SharedPhoto } from "../../src/shared";
 import { formatDay, formatDuration, formatMonth, nextMonth, plural } from "./format";
-import { Icon, TextButton } from "./ui";
+import { page } from "./route";
+import { EDGE_GAP, Icon, TextButton } from "./ui";
 
 /** The part of a photo the grid needs; owner photos and shared photos both have it. */
 export type GridPhoto = Pick<SharedPhoto, "id" | "kind" | "width" | "height" | "takenAt"> & { favorite?: boolean; duration?: number | null };
@@ -79,6 +80,8 @@ export function Grid(props: {
   const target = () => (props.width < 600 ? 118 : 210);
   const rows = computed(() => layOut(props.photos, props.width, target()));
   const selecting = () => (props.selected?.size ?? 0) > 0;
+  /** Without a pointer to reveal them, checks would be invisible and still take taps; a long press starts selecting. */
+  const checks = () => props.onSelect !== undefined && (selecting() || page().hover);
   let anchor: string | null = null;
 
   const toggle = (id: string, range: boolean) => {
@@ -100,8 +103,8 @@ export function Grid(props: {
       header={<>{props.header}</>}
       footer={<>{props.footer}</>}
       empty={<>{props.empty}</>}
-      contentStyle={{ paddingBottom: props.bottom }}
-      style={{ flex: 1 }}
+      contentStyle={{ paddingBottom: props.bottom, paddingRight: EDGE_GAP }}
+      style={{ flex: 1, marginRight: -EDGE_GAP }}
     >
       {(row) => (
         <View class="flex-row" style={{ gap: BETWEEN, paddingBottom: GAP }}>
@@ -109,7 +112,7 @@ export function Grid(props: {
             {(group) => (
               <View style={{ width: group().width }}>
                 <If when={row().heading}>
-                  <DayHeading group={group()} selected={props.selected} onSelect={props.onSelect} selecting={selecting()} />
+                  <DayHeading group={group()} selected={props.selected} onSelect={checks() ? props.onSelect : undefined} selecting={selecting()} />
                 </If>
                 <View class="flex-row" style={{ gap: GAP, height: row().height }}>
                   <Each of={group().tiles} key="index">
@@ -121,7 +124,8 @@ export function Grid(props: {
                         selected={props.selected?.has(tile().photo.id) ?? false}
                         selecting={selecting()}
                         onPress={(shift) => (selecting() ? toggle(tile().photo.id, shift) : props.onOpen(tile().photo.id))}
-                        onCheck={props.onSelect && ((shift) => toggle(tile().photo.id, shift))}
+                        checks={checks()}
+                        onCheck={(shift) => props.onSelect && toggle(tile().photo.id, shift)}
                       />
                     )}
                   </Each>
@@ -155,7 +159,7 @@ function DayHeading(props: { group: Group; selected?: ReadonlySet<string>; onSel
 }
 
 function TileView(props: {
-  tile: Tile; height: number; src: string; selected: boolean; selecting: boolean; onPress: (shift: boolean) => void; onCheck?: (shift: boolean) => void;
+  tile: Tile; height: number; src: string; selected: boolean; selecting: boolean; onPress: (shift: boolean) => void; checks: boolean; onCheck: (shift: boolean) => void;
 }) {
   const photo = () => props.tile.photo;
   const label = () => `${photo().kind === "video" ? "Video" : "Photo"} from ${formatDay(photo().takenAt)}, ${photo().takenAt.slice(11, 16)}`;
@@ -166,17 +170,17 @@ function TileView(props: {
         accessibilityLabel={label()}
         accessibilityState={{ selected: props.selected }}
         onPress={(e) => props.onPress(e.modifiers?.shift ?? false)}
-        onLongPress={() => props.onCheck?.(false)}
+        onLongPress={() => props.onCheck(false)}
         class="absolute inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
         <Image src={props.src} class={`h-full w-full transition-transform ${props.selected ? "scale-90" : ""}`} />
       </View>
-      <If when={props.onCheck}>
+      <If when={props.checks}>
         <View
           role="checkbox"
           accessibilityLabel={`Select ${label()}`}
           accessibilityState={{ checked: props.selected }}
-          onPress={(e) => props.onCheck?.(e.modifiers?.shift ?? false)}
+          onPress={(e) => props.onCheck(e.modifiers?.shift ?? false)}
           class={`absolute left-1.5 top-1.5 h-7 w-7 items-center justify-center rounded-full border-2 ${
             props.selected ? "border-primary bg-primary" : "border-white bg-black/35"
           } ${props.selecting ? "opacity-100" : "opacity-0 focus-visible:opacity-100 group-hover:opacity-100"}`}
@@ -205,7 +209,7 @@ function TileView(props: {
 export function Timeline(props: { months: Month[]; before: string | null; onJump: (before: string | null) => void }) {
   const max = () => Math.max(...props.months.map((m) => m.count));
   return (
-    <Scroll scrollbar={false} accessibilityLabel="Jump to a month" class="w-[72px] flex-none pt-[72px]">
+    <Scroll scrollbar={false} accessibilityLabel="Jump to a month" class="w-[84px] flex-none pl-3 pt-[72px]">
       <Each of={props.months} key={(m) => m.month}>
         {(m, i) => {
           const year = () => m().month.slice(0, 4);

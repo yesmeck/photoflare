@@ -60,7 +60,7 @@ let busy = false;
 addEventListener("beforeunload", (e) => busy && e.preventDefault());
 
 const functions = new Map<string, (args: never) => unknown>([
-  ["origin", () => location.origin],
+  ["page", () => ({ origin: location.origin, hover: !matchMedia("(pointer: coarse)").matches })],
   ["back", () => history.back()],
   ["passkey.signIn", signIn],
   ["passkey.add", (invite: { token: string; name: string } | null) => addPasskey(invite ?? undefined)],
@@ -70,7 +70,24 @@ const functions = new Map<string, (args: never) => unknown>([
   ["busy", (on: boolean) => void (busy = on)],
 ]);
 
+/**
+ * About one start in 250, Chrome cancels every request of the frame NSH runs the app in (seen with NSH 0.9.0 and
+ * Chrome 159), and the page says the app could not be loaded. Loading it again works, so do that once.
+ */
+function retryFailedStart() {
+  const status = document.getElementById("status");
+  if (!status) return;
+  new MutationObserver(() => {
+    if (!status.textContent?.includes("could not be loaded")) return;
+    const last = Number(sessionStorage.getItem("retried-start"));
+    if (Date.now() - last < 30_000) return;
+    sessionStorage.setItem("retried-start", String(Date.now()));
+    location.reload();
+  }).observe(status, { childList: true, subtree: true, characterData: true });
+}
+
 export function createHost(player: Player) {
+  retryFailedStart();
   let depth = 0;
   const over = (on: boolean) => player.hostEvent("files.drag", on);
   const carriesFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false;
