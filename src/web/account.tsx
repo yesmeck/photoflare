@@ -38,7 +38,7 @@ const Welcome = ({ title, children }: { title: string; children: ReactNode }) =>
 export function SignIn({ onDone }: { onDone: () => void }) {
   const { busy, error, run } = useAction();
   return (
-    <Welcome title="Photos">
+    <Welcome title="Photoflare">
       <button type="button" className="button primary" disabled={busy} onClick={() => void run(async () => { await signIn(); onDone(); })}>
         {busy ? "Waiting for your passkey…" : "Sign in with a passkey"}
       </button>
@@ -74,7 +74,7 @@ export function Join({ token, onDone }: { token: string; onDone: () => void }) {
     });
   };
   return (
-    <Welcome title={invite.enrolled ? `Add this device, ${invite.name}` : "Welcome to Photos"}>
+    <Welcome title={invite.enrolled ? `Add this device, ${invite.name}` : "Welcome to Photoflare"}>
       <p>
         {invite.enrolled
           ? "Create a passkey here to open your library on this device too."

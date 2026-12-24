@@ -31,7 +31,7 @@ function Gate({ joining }: { joining?: string }) {
   if (error) {
     return (
       <main className="empty">
-        <h1>Photos didn’t load</h1>
+        <h1>Photoflare didn’t load</h1>
         <p>{error}</p>
         <button type="button" className="button" onClick={load}>Try again</button>
       </main>
@@ -236,7 +236,7 @@ function Library({ user, onUserChange, onSignOut }: { user: User; onUserChange: 
     : view.kind === "tag" ? view.value
     : { all: "Library", favorites: "Favorites", videos: "Videos", trash: "Trash", albums: "Albums", account: "Account" }[view.kind];
   useEffect(() => {
-    document.title = view.kind === "all" ? "Photos" : `${title} · Photos`;
+    document.title = view.kind === "all" ? "Photoflare" : `${title} · Photoflare`;
   }, [title, view.kind]);
 
   const ids = [...selected];

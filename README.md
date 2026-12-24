@@ -1,4 +1,4 @@
-# Photos
+# Photoflare
 
 Private photo and video libraries for you and the people you invite, on Cloudflare: one Worker, one R2 bucket, one
 D1 database.
