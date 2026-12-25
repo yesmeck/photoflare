@@ -30,7 +30,12 @@ release keys. Most updates download by themselves and run the next time you open
 goes back to the version before. Sometimes the whole app has to be replaced. On Linux you press a button for that. On Android
 the button opens the new APK, which you install over the old one.
 
-The Account page shows the version. Apps you build yourself never look for updates.
+An app never restarts by itself, and doesn't offer to while it is backing up. Your sign-in and what it knows about your
+backups stay as they are.
+
+The Account page shows the version. Apps you build yourself never look for updates, unless you
+[publish releases of your own](releasing.md#in-a-fork). On iPhones and iPads the app never updates itself: Apple doesn't
+allow it.
 
 ## Building one
 

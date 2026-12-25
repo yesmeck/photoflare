@@ -385,6 +385,7 @@ from its own address, so there are no trackers or ads.
 |---|---|---|
 | Someone opens the map | Which area is shown, and the address of your site. Not who is looking, and not your photos or their exact locations | OpenStreetMap, or the server in `MAP_TILES` |
 | Someone presses the place in a photo's details | The exact location of that photo, straight from their browser | openstreetmap.org |
+| A [downloaded app](docs/apps.md#updates) looks for a new version, when it starts and every 6 hours | A request for the newest release. Nothing about you or your library | GitHub |
 | Search by content is on | A small copy of each photo and a still of each video, without location or camera data | Cloudflare's AI service |
 
 For no map background at all, set `MAP_TILES` to `""`. Your photos still show on the empty map.
