@@ -2,6 +2,12 @@
 
 export type Kind = "image" | "video";
 
+/**
+ * Where a date comes from that is neither the camera's nor set by a person: the file's name, or the time the file was last
+ * changed. "unsure": that, or when the file was put into the bucket it was imported from. "none": the photo has no date.
+ */
+export type DateFrom = "name" | "file" | "unsure" | "none";
+
 export interface Photo {
   id: string;
   kind: Kind;
@@ -11,8 +17,10 @@ export interface Photo {
   width: number;
   height: number;
   duration: number | null;
-  /** Camera wall-clock time, `YYYY-MM-DDTHH:MM:SS`, deliberately without a zone. */
+  /** Camera wall-clock time, `YYYY-MM-DDTHH:MM:SS`, deliberately without a zone. Means nothing if `dateFrom` is "none". */
   takenAt: string;
+  /** Left out when the date can be relied on. */
+  dateFrom?: DateFrom;
   lat: number | null;
   lon: number | null;
   camera: string | null;
@@ -42,6 +50,8 @@ export interface NewPhoto {
   exposure: string | null;
   /** False when `takenAt` is only the file's own time, because nothing recorded when it was taken. Older apps don't say. */
   dateKnown?: boolean | null;
+  /** True when `takenAt` isn't even the file's own time, but when it was put into the place it is imported from. */
+  onlyStored?: boolean;
   /** True when the app looked for a location in this type of file, whether or not it found one. */
   placeRead?: boolean;
 }
@@ -79,6 +89,8 @@ export interface SharedPhoto {
   width: number;
   height: number;
   takenAt: string;
+  /** Only ever "none" here. */
+  dateFrom?: DateFrom;
   description: string;
 }
 
@@ -139,9 +151,28 @@ export interface Unchecked {
 }
 
 export interface Month {
+  /** "2024-05", or empty for the photos without a date. */
   month: string;
   count: number;
 }
+
+/** A photo whose date is only a guess, and what is better: the date in its name, or null for no date. */
+export interface DateChange {
+  id: string;
+  filename: string;
+  from: string;
+  to: string | null;
+}
+export interface DateChanges {
+  changes: DateChange[];
+  next: string | null;
+}
+/** How many photos have such a date, and how many got another one that way. */
+export interface DateCounts {
+  unsure: number;
+  redated: number;
+}
+export const MAX_DATES = 200;
 
 /** An earlier year with photos from today's date. */
 export interface Memory {

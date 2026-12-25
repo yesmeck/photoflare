@@ -3,7 +3,7 @@ import { Head } from "nsh/web";
 
 import type { SharedPhoto } from "../../src/shared";
 import { createFeed, createResource } from "./feed";
-import { formatDay, plural } from "./format";
+import { photoOf, plural } from "./format";
 import { Grid, LoadFailed } from "./grid";
 import { back, canGoBack, go, route, withQuery } from "./route";
 import { Empty, Hint, Title } from "./ui";
@@ -51,7 +51,7 @@ export function SharedAlbum(props: { token: string }) {
           onShow={(id) => show(id, true)}
           onClose={() => (canGoBack() ? back() : go(withQuery({ photo: null }), { replace: true }))}
           loadMore={feed.loadMore}
-          source={(p) => ({ thumb: src(p.id, "thumb"), full: src(p.id, "preview"), label: p.description || `Photo from ${formatDay(p.takenAt)}` })}
+          source={(p) => ({ thumb: src(p.id, "thumb"), full: src(p.id, "preview"), label: p.description || photoOf(p) })}
           caption={[photo()?.description, photo()?.kind === "video" && "Still from a video"].filter(Boolean).join(" · ")}
         />
       </If>

@@ -198,6 +198,14 @@ the trash and Esc closes it.
 **Memories.** The library opens with "On this day" when you have photos from today's date in earlier years. Photos whose file
 doesn't say when they were taken are left out until you set their date in Details.
 
+**Photos without a date.** Some files don't say when they were taken. Photoflare then uses the date in the file name, such as
+`IMG_20190501_123456.jpg`, or else the date the file was last changed. Details say when a date is only such a guess. If there is
+nothing to go by, the photo is under "No date" at the end of the library. Set its date in Details to move it to its place.
+
+**Correcting older dates.** Photos you added before this was possible keep the date they have. If some may be wrong,
+Account shows **Dates to check**. It lists the date each has now and the one it would get. Untick those that are right, and
+press **Change dates**. You can undo this on the same page.
+
 **Map.** Photos appear here by themselves if the camera saved a location. If the page offers "Look for locations", some
 older items were never checked. Press it in a browser to read their files again.
 
@@ -364,8 +372,8 @@ Good to know:
 - The other buckets are only read. Nothing in them is changed or deleted.
 - Keep the tab open. If you stop, close it or lose the connection, open the page again **in the same browser** and continue.
 - Choosing the same folder twice is fine. What is already in your library is not copied again.
-- RAW files, documents and files that can't be read are listed with the reason. So are photos whose date may be wrong,
-  because the file didn't say when it was taken.
+- RAW files, documents and files that can't be read are listed with the reason. So are photos whose file
+  doesn't say when they were taken, with [the date they got](#everyday-use), if any.
 - Everything is stored a second time, which counts towards your storage.
 - On the free plan, about 5,000 photos fit in a day. At the limit the import pauses, and **the whole library is unavailable
   until 00:00 UTC**.
@@ -561,6 +569,7 @@ time.
 | The library fails for everyone, after a lot of uploading | A daily free limit was probably reached. It works again at 00:00 UTC |
 | "This file type isn't supported" | See the file types under [Everyday use](#everyday-use) |
 | A video has a plain gray picture | Your browser couldn't read that kind of video when you uploaded it. The original is stored and can be downloaded |
+| Old photos show up among new ones | Their files don't say when they were taken. Open Account → **Check dates** |
 | A photo is missing from Memories or the map | Its file has no date or no location. You can set the date in Details |
 | The map has no background | The map server didn't answer, or it blocked your site. Your photos still show. You can choose another with `MAP_TILES` |
 | The page says that the app could not be loaded | Reload it |

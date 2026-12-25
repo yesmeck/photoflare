@@ -3,6 +3,7 @@
  * import can stop anywhere and go on later. It knows nothing of the page it runs in: `host.ts` gives it what it needs.
  */
 import { DAILY_LIMIT, MAX_STORED, type Album, type SourceFile, type SourcePage } from "../../src/shared";
+import { nameDate } from "../../src/name-date";
 import { ApiError } from "./http";
 
 export type Phase = "checking" | "ready" | "running" | "paused" | "done";
@@ -230,12 +231,13 @@ export function createImporter({ store, send, supports, bring, alone, changed }:
         }
         if (status === "added") now.added++;
         else now.known++;
-        const date = new Date(modified).toLocaleDateString();
+        const named = nameDate(file.path.split("/").pop()!);
+        const day = (time: string | number) => new Date(time).toLocaleDateString();
         await store.save(now, {
           key,
           done: { key, version: file.version, hash, photo, job: now.id },
           issue: status === "added" && !dateKnown
-            ? issue("date", ownTime ? `Dated ${date}, when the file was last changed` : `Dated ${date}, when it was put into the source`)
+            ? issue("date", named ? `Dated ${day(named)}, from its name` : ownTime ? `Dated ${day(modified)}, when the file was last changed` : "No date. It’s at the end of your library")
             : undefined,
         });
         return photo;

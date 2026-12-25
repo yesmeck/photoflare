@@ -227,6 +227,8 @@ describe("an import with a key", () => {
     await it.start(true);
     expect(await it.state()).toMatchObject({ phase: "done", added: 2, known: 1, counts: { skipped: 2, failed: 0 } });
     expect((await it.issues("date", "")).map((i) => [i.path, i.reason.includes("last changed")])).toEqual([["2023 été/a.jpg", true], ["照片/b.jpg", false]]);
+    // The time it was put into the bucket says nothing about the photo, so that one has no date.
+    expect((await world.me.list()).photos.map((p) => [p.filename, p.dateFrom])).toEqual([["a.jpg", "file"], ["b.jpg", "none"]]);
     const { photos } = await me.list();
     expect(photos.map((p) => p.filename).sort()).toEqual(["a.jpg", "b.jpg"]);
     expect(photos.find((p) => p.filename === "a.jpg")!.takenAt).toBe("2020-01-02T03:04:05");
