@@ -4,6 +4,6 @@ dist
 .dev.vars
 worker-configuration.d.ts
 settings.jsonc
-wrangler.jsonc
+wrangler.json
 .secrets.production
 backup

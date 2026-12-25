@@ -34,7 +34,7 @@ the `workers.dev` address contains the Worker's name, so renaming the Worker wou
 ## Settings
 
 `wrangler.base.jsonc` is what every installation has in common. `settings.jsonc` is yours, and Git ignores it.
-`scripts/config.mjs` puts the two together in `wrangler.jsonc`, which is also ignored and is the file that Wrangler reads. The
+`scripts/config.mjs` puts the two together in `wrangler.json`, which is also ignored and is the file that Wrangler reads. The
 npm commands do this by themselves. Before you run `npx wrangler` yourself after changing a setting, run `npm run config`.
 
 | In `settings.jsonc` | |
@@ -48,8 +48,30 @@ npm commands do this by themselves. Before you run `npx wrangler` yourself after
 | `wrangler` | Any other [Wrangler setting](https://developers.cloudflare.com/workers/wrangler/configuration/), such as `{ "routes": […] }`. Each replaces the shared one of that name completely |
 
 Anything that touches the live site stops when `settings.jsonc` or its `database_id` is missing. `npx wrangler deploy` checks
-that too, and that `wrangler.jsonc` is up to date. Local development works without settings. The tests and the type check read
+that too, and that `wrangler.json` is up to date. Local development works without settings. The tests and the type check read
 only `wrangler.base.jsonc`, so your settings can't change their result.
+
+## The Deploy to Cloudflare button
+
+The button needs a Wrangler file in the repository that says what to create. That is `wrangler.jsonc`, and nothing else uses it:
+Wrangler prefers `wrangler.json`, and `settings.jsonc` always wins. Its database ID is a placeholder, with which nothing can be
+deployed. Its names are `photoflare` rather than `photos`, so that the button never aims at a library made by `npm run setup`.
+
+What Cloudflare does with it:
+
+1. It makes a new repository in the person's own account, with one commit called "source repo import". The history and the
+   workflows in `.github/workflows` are not copied. It is not a fork, so GitHub offers no "Sync fork".
+2. It creates the bucket and the database, and writes their names and the database ID into the `wrangler.jsonc` of that copy.
+3. It runs `npm run build` and `npm run deploy` there, now and after every push. `scripts/config.mjs` takes the names, the ID and
+   any `vars` from `wrangler.jsonc`, and everything else from `wrangler.base.jsonc`. So an update never has to change
+   `wrangler.jsonc`. A test checks that the two files agree.
+
+The build machine has Node and GCC, but no Rust, Clang or NSH, and no root. `scripts/cloudflare-tools.sh` downloads them into the
+home folder, each with a fixed version and checksum. When you change the version of NSH, change it there too. `npm run deploy`
+doesn't build a second time if `npm run build` already ran in the same build.
+
+The database is updated right after the build and before the new version goes online, so the hour in which the first person can
+create their account starts when the site is about to open.
 
 ## Uploads and storage
 
