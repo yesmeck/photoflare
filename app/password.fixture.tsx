@@ -15,7 +15,7 @@ mount(() => (
     {page === "create" ? <CreateAccount onDone={done} />
       : page === "join" ? <Join token="link" onDone={done} />
       : page === "sign-in" ? <SignIn onDone={done} />
-      : <Account user={{ id: "u", name: "Ada", isAdmin: false }} bottom={0} onUserChange={done} onSignOut={done} />}
+      : <Account user={{ id: "u", name: "Ada", isAdmin: false }} busy={false} bottom={0} onUserChange={done} onSignOut={done} />}
     <Questions />
   </View>
 ));

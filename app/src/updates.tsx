@@ -1,15 +1,18 @@
 // Keeping an installed app current. A new version's code comes as a signed package, which runs from the next start.
 // Only when that isn't enough (new native code) does the whole app have to be replaced. A browser always has the latest.
-import { effect, lifecycle, openUrl, signal, Text, untracked, View } from "nsh";
+import { effect, lifecycle, openUrl, platform, signal, Text, untracked, View } from "nsh";
 import { isAvailable as canRestart } from "nsh/desktop";
 import {
   checkForPackage, checkForUpdate, downloadPackage, downloadUpdate, installAndRestart, restartToPackage, runningPackage, shellInfo, type AppUpdate,
 } from "nsh/updater";
 
+import { restarting } from "./device";
 import { isWeb } from "./route";
 import { Button, IconButton } from "./ui";
 
 const HOURS = 6;
+/** On iPhones and iPads, only Apple hands out new versions. */
+const canUpdate = !isWeb && platform.os !== "ios";
 
 /** The version whose code is downloaded and runs from the next start. */
 const ready = signal<string | null>(null);
@@ -21,10 +24,19 @@ const progress = signal<number | null>(null);
 const problem = signal("");
 const dismissed = signal(false);
 let checkedAt = 0;
+/** The whole app that was fetched but not installed yet. */
+let fetched = "";
 
-/** `null` in a development run. */
-export const appVersion = () => runningPackage()?.version ?? shellInfo().version ?? null;
+/** `null` where an app doesn’t update itself: in a development run, and in one that somebody built for themselves. */
+export const appVersion = () => !canUpdate ? null : runningPackage()?.version ?? shellInfo().version ?? null;
 export const updates = { ready, newer, doing, problem };
+
+/** New code may call native code that only a newer app has, and NSH doesn't check that. So a release that changes
+    native code raises one of the first two numbers of the version, and code only goes to apps that share both. */
+const fits = (version: string) => {
+  const line = (v: string) => v.split(".").slice(0, 2).join(".");
+  return line(version) === line(shellInfo().version ?? "");
+};
 
 async function run(what: "check" | "install", work: () => Promise<void>) {
   if (doing()) return;
@@ -44,28 +56,50 @@ async function run(what: "check" | "install", work: () => Promise<void>) {
 export const check = () =>
   run("check", async () => {
     checkedAt = Date.now();
-    const found = await checkForPackage();
-    if (found) {
-      await downloadPackage();
-      ready.set(found.version);
+    fetched = "";
+    let refused: unknown = null;
+    try {
+      const found = await checkForPackage();
+      if (found && fits(found.version) && found.version !== ready()) {
+        await downloadPackage();
+        ready.set(found.version);
+      }
+    } catch (err) {
+      // An app that can't run the new code may still be able to replace itself.
+      refused = err;
     }
     // After the package, so an app whose code is about to be current isn't told to replace itself too.
     newer.set(ready() ? null : await checkForUpdate());
+    if (refused && !newer()) throw refused;
   });
 
-const install = () =>
+/** Nothing may start that the restart would cut short. If it fails, the app goes on as before. */
+async function restart(how: () => Promise<void>) {
+  restarting.set(true);
+  try {
+    await how();
+  } finally {
+    restarting.set(false);
+  }
+}
+
+const install = (busy: () => boolean) =>
   run("install", async () => {
-    if (ready()) return restartToPackage();
+    if (ready()) return restart(restartToPackage);
     const update = newer();
     if (!update) return;
     if (!update.canInstall) return openUrl(update.url).then(() => {});
-    await downloadUpdate(({ received, total }) => progress.set(total ? Math.floor((received / total) * 100) : null));
-    await installAndRestart();
+    if (fetched !== update.version) {
+      await downloadUpdate(({ received, total }) => progress.set(total ? Math.floor((received / total) * 100) : null));
+      fetched = update.version;
+    }
+    // A backup may have started during the download. The button comes back when it is done.
+    if (!busy()) await restart(installAndRestart);
   });
 
 /** Looks at the start, and whenever the app is in use and hasn't looked for a while. Belongs to a component. */
 export function followUpdates() {
-  if (isWeb) return;
+  if (!canUpdate) return;
   const look = () => void (Date.now() - checkedAt > HOURS * 3_600_000 && check());
   effect(() => {
     const active = lifecycle() === "active";
@@ -81,7 +115,7 @@ const installLabel = () =>
 export function InstallButton(props: { busy: boolean }) {
   return (
     <If when={ready() ? canRestart : newer()}>
-      <Button testID="update" label={installLabel()} disabled={doing() !== null || (props.busy && (ready() !== null || newer()?.canInstall === true))} onPress={() => void install()} />
+      <Button testID="update" label={installLabel()} disabled={doing() !== null || (props.busy && (ready() !== null || newer()?.canInstall === true))} onPress={() => void install(() => props.busy)} />
     </If>
   );
 }
@@ -109,6 +143,7 @@ export const updateStatus = () => {
   if (problem()) return problem();
   if (doing() === "check") return "Checking for updates…";
   if (ready()) return `Version ${ready()} is downloaded and starts next time you open the app.`;
+  if (newer()?.shell) return "You have the latest version. You can also replace the whole app, but you don’t have to.";
   if (newer()) return `Version ${newer()!.version} is available.`;
   return checkedAt ? "You have the latest version." : "";
 };
