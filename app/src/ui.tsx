@@ -149,6 +149,23 @@ export function createAction() {
   return { busy, error, run };
 }
 
+export function Tick(props: { on: boolean; label: string; disabled?: boolean; onPress: () => void }) {
+  return (
+    <Press
+      role="checkbox"
+      accessibilityLabel={props.label}
+      accessibilityState={{ checked: props.on }}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      class="h-11 w-11 items-center justify-center rounded-lg disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      <View class={`h-6 w-6 items-center justify-center rounded-md border ${props.on ? "border-primary bg-primary" : "border-muted-foreground"}`}>
+        <If when={props.on}><Icon name="check" size={16} tone="primary-foreground" /></If>
+      </View>
+    </Press>
+  );
+}
+
 export function Empty(props: { title: string; body: string; children?: JSX.Element }) {
   return (
     <View class="w-full max-w-[440px] items-center gap-2 self-center px-5 pt-28">

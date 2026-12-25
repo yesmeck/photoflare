@@ -8,11 +8,11 @@ import { localDate, plural } from "./format";
 import { back, canGoBack, go, route, withQuery } from "./route";
 import { askChoice, askConfirm, askText, toast } from "./ui";
 
-export type View = { kind: "all" | "favorites" | "videos" | "trash" | "albums" | "account" | "backup" | "memories" | "map" | "similar" | "import" } | { kind: "album" | "people" | "tag" | "place"; value: string };
+export type View = { kind: "all" | "favorites" | "videos" | "trash" | "albums" | "account" | "backup" | "memories" | "map" | "similar" | "import" | "dates" } | { kind: "album" | "people" | "tag" | "place"; value: string };
 
 export function parseView(path: string): View {
   const [, first, second, third] = path.split("/");
-  if (first === "favorites" || first === "videos" || first === "trash" || first === "account" || first === "backup" || first === "memories" || first === "similar" || first === "import") return { kind: first };
+  if (first === "favorites" || first === "videos" || first === "trash" || first === "account" || first === "backup" || first === "memories" || first === "similar" || first === "import" || first === "dates") return { kind: first };
   if (first === "albums") return second ? { kind: third === "people" ? "people" : "album", value: second } : { kind: "albums" };
   if (first === "map") return second ? { kind: "place", value: decodeURIComponent(second) } : { kind: "map" };
   if (first === "tags" && second) return { kind: "tag", value: decodeURIComponent(second) };
@@ -40,7 +40,7 @@ export function createLibrary(user: User) {
   const q = computed(() => route().searchParams.get("q") ?? "");
   const before = computed(() => route().searchParams.get("before"));
   const openId = computed(() => route().searchParams.get("photo"));
-  const hasPhotos = computed(() => !["albums", "people", "account", "backup", "map", "similar", "import"].includes(view().kind));
+  const hasPhotos = computed(() => !["albums", "people", "account", "backup", "map", "similar", "import", "dates"].includes(view().kind));
   const today = signal(localDate());
   effect(() => {
     // The app may stay open past midnight, or sleep through it.
@@ -70,7 +70,7 @@ export function createLibrary(user: User) {
   const loadMore = () => (view().kind === "similar" ? similar : feed).loadMore();
   const summary = createResource<Summary>(() => "/api/summary", either);
   const albums = createResource<Album[]>(() => "/api/albums", either);
-  const months = createResource<Month[]>(() => (hasPhotos() ? `/api/months?${query()}` : null), either);
+  const months = createResource<Month[]>(() => (hasPhotos() ? `/api/months?undated=1&${query()}` : null), either);
   const memories = createResource<Memory[]>(() => `/api/memories?date=${today()}`, either);
   const places = createResource<Places>(() => (view().kind === "map" ? "/api/places" : null), either);
   const albumId = computed(() => {
@@ -247,18 +247,20 @@ export function createLibrary(user: User) {
   // Edits show at once and are sent one at a time, so a slow reply to an older one can never undo a newer one.
   let saving: Promise<void> = Promise.resolve();
   const save = (id: string, patch: Edit) => {
-    const change = (list: Photo[]) => list.map((p) => (p.id === id ? { ...p, ...patch } : p));
+    const dated = patch.takenAt ? { dateFrom: undefined } : {};
+    const change = (list: Photo[]) => list.map((p) => (p.id === id ? { ...p, ...patch, ...dated } : p));
+    const at = (p: Photo) => (p.dateFrom === "none" ? "" : p.takenAt);
     similar.update((groups) => groups.map((g) => ({ ...g, photos: change(g.photos) })));
     feed.update((photos) => {
       const next = change(photos);
-      return patch.takenAt ? next.sort((a, b) => (a.takenAt < b.takenAt ? 1 : a.takenAt > b.takenAt ? -1 : 0)) : next;
+      return patch.takenAt ? next.sort((a, b) => (at(a) < at(b) ? 1 : at(a) > at(b) ? -1 : 0)) : next;
     });
     saving = saving.then(async () => {
       try {
         await send("PATCH", `/api/photos/${id}`, patch);
         recount();
         // With another date it may no longer belong here.
-        if (patch.takenAt && view().kind === "memories") refresh();
+        if (patch.takenAt && (view().kind === "memories" || before() === "0")) refresh();
       } catch (err) {
         toast(err instanceof ApiError && err.status === 0 ? "Not saved: no connection" : `Not saved: ${(err as Error).message}`);
         refresh();

@@ -60,7 +60,7 @@ async function bring(source: string, file: SourceFile, stopped: () => boolean): 
   const hash = await sha256(await res.arrayBuffer());
   const reserved = await send<{ id: string; duplicate: boolean; trashed: boolean }>("POST", "/api/photos", {
     hash, mime: "image/jpeg", filename: file.path.split("/").pop(), size: file.size, width: 4, height: 3,
-    takenAt: new Date(time.modified).toISOString().slice(0, 19), dateKnown: false, placeRead: true,
+    takenAt: new Date(time.modified).toISOString().slice(0, 19), dateKnown: false, onlyStored: !time.ownTime, placeRead: true,
   });
   const { id } = reserved;
   if (reserved.trashed || reserved.duplicate) return { status: reserved.trashed ? "trashed" : "duplicate", photo: id, hash, dateKnown: false, ...time };

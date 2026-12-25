@@ -9,7 +9,7 @@ import { pageOrigin } from "./account";
 import { send } from "./api";
 import { formatBytes, plural } from "./format";
 import { isWeb } from "./route";
-import { askConfirm, Button, Empty, ErrorText, Heading, Hint, Icon, TextButton } from "./ui";
+import { askConfirm, Button, Empty, ErrorText, Heading, Hint, Icon, TextButton, Tick } from "./ui";
 
 const state = signal<State>(null);
 let onEnd = () => {};
@@ -89,23 +89,6 @@ export function Import(props: { admin: boolean; bottom: number; onImported: () =
         </If>
       </View>
     </Scroll>
-  );
-}
-
-function Tick(props: { on: boolean; label: string; disabled?: boolean; onPress: () => void }) {
-  return (
-    <Press
-      role="checkbox"
-      accessibilityLabel={props.label}
-      accessibilityState={{ checked: props.on }}
-      disabled={props.disabled}
-      onPress={props.onPress}
-      class="h-11 w-11 items-center justify-center rounded-lg disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
-    >
-      <View class={`h-6 w-6 items-center justify-center rounded-md border ${props.on ? "border-primary bg-primary" : "border-muted-foreground"}`}>
-        <If when={props.on}><Icon name="check" size={16} tone="primary-foreground" /></If>
-      </View>
-    </Press>
   );
 }
 
@@ -334,7 +317,7 @@ function Status(props: { state: NonNullable<State>; from?: string; call: (name: 
         </Text>
       </If>
       <If when={now().phase === "done" && now().added > 0}>
-        <Hint>New ones are in your library, sorted by the date each was taken, so older ones are further down.</Hint>
+        <Hint>New ones are in your library, sorted by the date each was taken, so older ones are further down and ones without a date come last.</Hint>
       </If>
       <If when={now().phase === "paused" && now().note}><ErrorText>{now().note}</ErrorText></If>
       <If when={now().phase === "running"}><Hint>Keep this tab open. If it closes, come back here in this browser and continue.</Hint></If>
@@ -357,7 +340,7 @@ function Status(props: { state: NonNullable<State>; from?: string; call: (name: 
       </View>
       <If when={now().phase === "ready"}>
         <Hint>{`This stores a second copy, so it takes about ${formatBytes(now().total.bytes)} more storage, plus smaller previews.`}</Hint>
-        <Hint>Photos whose file doesn’t say when they were taken get the date the file was last changed, or else the day it was put into the source. Those dates may be wrong, so they’ll be listed here.</Hint>
+        <Hint>Photos whose file doesn’t say when they were taken get the date in their name, or else the date the file was last changed. Without either they go to the end of your library, under “No date”. They’ll all be listed here.</Hint>
         <Hint>Cloudflare’s free plan allows 100,000 requests and 100,000 database writes a day, which is roughly 5,000 photos. If a limit is reached the import pauses, your library is unavailable until 00:00 UTC, and you can continue after that. The paid plan has no daily limits.</Hint>
       </If>
     </Card>

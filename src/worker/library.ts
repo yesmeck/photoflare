@@ -24,6 +24,7 @@ import {
   type Variant,
 } from "../shared";
 import { contentWord, countWaiting, queuePhoto } from "./contents";
+import { dating } from "./dates";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -39,6 +40,7 @@ export interface PhotoRow {
   width: number;
   height: number;
   duration: number | null;
+  /** Empty for a photo without a date, which makes it the last one everywhere. */
   taken_at: string;
   created_at: number;
   lat: number | null;
@@ -50,6 +52,8 @@ export interface PhotoRow {
   favorite: number;
   deleted_at: number | null;
   date_known: number | null;
+  date_from: "name" | "file" | "none" | null;
+  file_time: string | null;
   tags?: string;
   owner_name?: string;
 }
@@ -79,11 +83,17 @@ export function objectKey(photo: Pick<PhotoRow, "id" | "mime">, variant: Variant
     : `${variant}s/${photo.id}`;
 }
 
+/** Apps from before photos could be without a date need one to show, so those still get the file's time. */
+function dateOf(row: PhotoRow): Pick<Photo, "takenAt" | "dateFrom"> {
+  if (!row.taken_at) return { takenAt: row.file_time ?? "1970-01-01T00:00:00", dateFrom: "none" };
+  return { takenAt: row.taken_at, dateFrom: row.date_known === 0 ? (row.date_from ?? "unsure") : undefined };
+}
+
 /** The photo as `userId` may see it. */
 export function toPhoto(row: PhotoRow, userId: string): Photo {
   if (row.user_id !== userId) {
     return {
-      ...toShared({ ...row, takenAt: row.taken_at }),
+      ...toShared({ ...row, ...dateOf(row) }),
       filename: "", mime: "", size: 0, duration: null, lat: null, lon: null, camera: null, lens: null, exposure: null,
       favorite: false, deletedAt: null, tags: [], addedBy: row.owner_name ?? "",
     };
@@ -97,7 +107,7 @@ export function toPhoto(row: PhotoRow, userId: string): Photo {
     width: row.width,
     height: row.height,
     duration: row.duration,
-    takenAt: row.taken_at,
+    ...dateOf(row),
     lat: row.lat,
     lon: row.lon,
     camera: row.camera,
@@ -181,7 +191,7 @@ function where(userId: string, filter: Filter): { sql: string; args: unknown[] }
   return { sql: parts.join(" AND "), args };
 }
 
-/** Newest first. `before` starts the page at an earlier date, e.g. "2024-04". */
+/** Newest first, then those without a date. `before` starts the page at an earlier date, e.g. "2024-04", or "0" at the latter. */
 export async function listPhotos(
   env: Env,
   userId: string,
@@ -256,7 +266,7 @@ export async function listClusters(env: Env, userId: string, area: Area, zoom: n
   const squares = 4 * 2 ** zoom; // A number of our own making, so it can be part of the statement.
   // The Web Mercator projection the tiles use, which ends at 85.05°.
   const { results } = await env.DB.prepare(
-    `SELECT avg(p.lat) AS lat, avg(p.lon) AS lon, count(*) AS count, max(p.taken_at || p.id) AS newest,
+    `SELECT avg(p.lat) AS lat, avg(p.lon) AS lon, count(*) AS count, max(p.taken_at || ' ' || p.id) AS newest,
        min(p.lon) AS west, min(p.lat) AS south, max(p.lon) AS east, max(p.lat) AS north,
        CAST((p.lon + 180) / 360 * ${squares} AS INTEGER) AS x,
        CAST((0.5 - ln(tan(pi() / 4 + radians(max(-85.05, min(85.05, p.lat))) / 2)) / (2 * pi())) * ${squares} AS INTEGER) AS y
@@ -265,7 +275,7 @@ export async function listClusters(env: Env, userId: string, area: Area, zoom: n
     .bind(...args)
     .all<{ lat: number; lon: number; count: number; newest: string; west: number; south: number; east: number; north: number }>();
   return results.map(({ lat, lon, count, newest, west, south, east, north }) => ({
-    lat, lon, count, coverId: newest.slice("YYYY-MM-DDTHH:MM:SS".length), area: [west, south, east, north],
+    lat, lon, count, coverId: newest.split(" ")[1]!, area: [west, south, east, north],
   }));
 }
 
@@ -355,9 +365,10 @@ export async function reservePhoto(
   userId: string,
   photo: NewPhoto,
 ): Promise<{ id: string; duplicate: boolean; trashed: boolean }> {
+  const date = dating(photo);
   await env.DB.prepare(
-    `INSERT INTO photos (id, user_id, hash, kind, filename, mime, size, width, height, duration, taken_at, created_at, lat, lon, camera, lens, exposure, date_known, place_read)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, hash) DO NOTHING`,
+    `INSERT INTO photos (id, user_id, hash, kind, filename, mime, size, width, height, duration, taken_at, created_at, lat, lon, camera, lens, exposure, date_known, date_from, file_time, place_read)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, hash) DO NOTHING`,
   )
     .bind(
       crypto.randomUUID(),
@@ -370,14 +381,16 @@ export async function reservePhoto(
       photo.width,
       photo.height,
       photo.duration,
-      photo.takenAt,
+      date.taken_at,
       Date.now(),
       photo.lat,
       photo.lon,
       photo.camera,
       photo.lens,
       photo.exposure,
-      photo.dateKnown == null ? null : Number(photo.dateKnown),
+      date.date_known,
+      date.date_from,
+      date.file_time,
       Number(photo.placeRead ?? false),
     )
     .run();
@@ -437,12 +450,13 @@ export async function updatePhoto(
 ): Promise<Photo | null> {
   const statements = [
     env.DB.prepare(
-      `UPDATE photos SET description = coalesce(?, description), taken_at = coalesce(?, taken_at),
-         date_known = CASE WHEN ? THEN 1 ELSE date_known END, favorite = coalesce(?, favorite) WHERE id = ? AND user_id = ?`,
+      `UPDATE photos SET description = coalesce(?1, description), taken_at = coalesce(?2, taken_at),
+         date_known = CASE WHEN ?2 IS NULL THEN date_known ELSE 1 END, date_from = CASE WHEN ?2 IS NULL THEN date_from END,
+         file_time = CASE WHEN ?2 IS NULL THEN file_time END, redated_at = CASE WHEN ?2 IS NULL THEN redated_at END,
+         favorite = coalesce(?3, favorite) WHERE id = ?4 AND user_id = ?5`,
     ).bind(
       patch.description ?? null,
       patch.takenAt ?? null,
-      Number(patch.takenAt !== undefined),
       patch.favorite === undefined ? null : Number(patch.favorite),
       id,
       userId,
@@ -629,8 +643,8 @@ export async function setSharing(env: Env, userId: string, id: string, on: boole
 }
 
 export function toShared(photo: SharedPhoto): SharedPhoto {
-  const { id, kind, width, height, takenAt, description } = photo;
-  return { id, kind, width, height, takenAt, description };
+  const { id, kind, width, height, takenAt, dateFrom, description } = photo;
+  return { id, kind, width, height, takenAt, dateFrom: dateFrom === "none" ? dateFrom : undefined, description };
 }
 
 /** The photo, if this share link currently includes it. */
