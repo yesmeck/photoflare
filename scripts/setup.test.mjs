@@ -18,7 +18,7 @@ after(() => { for (const dir of copies) rmSync(dir, { recursive: true }); });
 function clone(account = {}) {
   const dir = mkdtempSync(join(tmpdir(), "photoflare-"));
   copies.push(dir);
-  for (const name of ["package.json", "wrangler.base.jsonc"]) copyFileSync(join(root, name), join(dir, name));
+  for (const name of ["package.json", "wrangler.base.jsonc", "wrangler.jsonc"]) copyFileSync(join(root, name), join(dir, name));
   cpSync(join(root, "scripts"), join(dir, "scripts"), { recursive: true });
   writeFileSync(join(dir, "scripts/build-web.sh"), "echo build >>calls.txt\n");
   mkdirSync(join(dir, "node_modules/.bin"), { recursive: true });
@@ -58,7 +58,7 @@ describe("setup and settings", { concurrency: 4 }, () => {
     assert.match(output, /create your account:\s+https:\/\/photos\.ana\.workers\.dev\n[^]*right away[^]*npm run admin-link/);
     assert.doesNotMatch(output, /\/join\//);
     assert.deepEqual(json("settings.jsonc"), { database_id: ID, address: "https://photos.ana.workers.dev" });
-    assert.equal(json("wrangler.jsonc").d1_databases[0].database_id, ID);
+    assert.equal(json("wrangler.json").d1_databases[0].database_id, ID);
     assert.deepEqual(changes(calls).map((c) => c.split(" --")[0]), ["r2 bucket create photos", "d1 create photos", "build", "d1 migrations apply DB", "deploy"]);
     refuses(await run("npm run setup"), /Already set up/);
     assert.equal((await run("npm run deploy")).status, 0);
@@ -73,7 +73,7 @@ describe("setup and settings", { concurrency: 4 }, () => {
     const { run, json } = clone({ accounts: [ANA, { id: "f".repeat(32), name: "Work" }] });
     refuses(await run("npm run setup"), /several Cloudflare accounts[^]*Work/);
     assert.equal((await run("npm run setup", { CLOUDFLARE_ACCOUNT_ID: "f".repeat(32) })).status, 0);
-    assert.equal(json("wrangler.jsonc").account_id, "f".repeat(32));
+    assert.equal(json("wrangler.json").account_id, "f".repeat(32));
   });
 
   it("setup leaves what it finds alone unless told otherwise", async () => {
@@ -101,7 +101,7 @@ describe("setup and settings", { concurrency: 4 }, () => {
     refuses(await run("npm run setup -- --name 'My Photos'"), /lowercase/);
     refuses(await run("npm run setup -- --name"), /Give a name/);
     assert.equal((await run("npm run setup -- --name family-photos")).status, 0);
-    const config = json("wrangler.jsonc");
+    const config = json("wrangler.json");
     assert.deepEqual([config.name, config.r2_buckets[0].bucket_name, config.d1_databases[0].database_name], ["family-photos", "family-photos", "family-photos"]);
     assert.equal(json("settings.jsonc").address, "https://family-photos.ana.workers.dev");
   });
@@ -168,18 +168,77 @@ describe("setup and settings", { concurrency: 4 }, () => {
       "wrangler": { "workers_dev": true, "vars": { "MAP_CONTACT": "https://example.com" } },
     }`);
     assert.equal((await run("npm run -s config -- --live")).status, 0);
-    const { r2_buckets, vars, workers_dev, triggers } = json("wrangler.jsonc");
+    const { r2_buckets, vars, workers_dev, triggers } = json("wrangler.json");
     assert.deepEqual(r2_buckets, [{ binding: "BUCKET", bucket_name: "photos" }, { bucket_name: "holidays", binding: "IMPORT_BUCKET" }]);
     assert.deepEqual([vars.MAP_TILES, vars.MAP_CONTACT, workers_dev, triggers.crons.length], ["", "https://example.com", true, 2]);
     assert.equal((await run("node scripts/config.mjs --set address=https://photos.example.com")).status, 0);
     assert.match(read("settings.jsonc"), /A comment/);
   });
 
-  it("a wrangler.jsonc edited by hand is not overwritten", async () => {
+  it("a wrangler.json made by hand is not overwritten", async () => {
     const { run, write, read } = clone();
     write("settings.jsonc", `{ "database_id": "${ID}" }`);
-    write("wrangler.jsonc", '{ "name": "mine" }');
+    write("wrangler.json", '{ "name": "mine" }');
     refuses(await run("npm run deploy"), /would be lost[^]*Moving your settings/);
-    assert.equal(read("wrangler.jsonc"), '{ "name": "mine" }');
+    assert.equal(read("wrangler.json"), '{ "name": "mine" }');
+  });
+
+  it("the button's file agrees with what everyone shares, and names nobody's database", async () => {
+    const parse = (name) => JSON.parse(readFileSync(join(root, name), "utf8").replace(/^\s*\/\/.*\n/gm, ""));
+    const [button, base] = [parse("wrangler.jsonc"), parse("wrangler.base.jsonc")];
+    const names = (config) => ({ ...config, name: "", r2_buckets: config.r2_buckets.map((b) => ({ ...b, bucket_name: "" })), d1_databases: config.d1_databases.map((d) => ({ ...d, database_name: "" })) });
+    const { workers_dev, ...shared } = names(button);
+    for (const [key, value] of Object.entries(shared)) assert.deepEqual(value, names(base)[key], key);
+    assert.equal(workers_dev, true);
+    assert.equal(button.d1_databases[0].database_id, "00000000-0000-0000-0000-000000000000");
+    for (const name of [button.name, button.r2_buckets[0].bucket_name, button.d1_databases[0].database_name]) assert.notEqual(name, "photos");
+  });
+
+  // What Cloudflare does to the file: the names from its page and the ID of the new database, in place.
+  const filled = (text) => text.replace('"name": "photoflare"', '"name": "our-photos"').replace('"bucket_name": "photoflare"', '"bucket_name": "our-files"')
+    .replace('"database_name": "photoflare"', '"database_name": "our-data"').replace("00000000-0000-0000-0000-000000000000", ID);
+
+  it("a copy made by the button deploys without settings.jsonc, now and later", async () => {
+    const { run, write, read, json } = clone();
+    write("wrangler.jsonc", filled(read("wrangler.jsonc")));
+    for (let time = 1; time <= 2; time++) {
+      const { status, output, calls } = await run("npm run deploy", { CI: "true", WORKERS_CI: "1" });
+      assert.equal(status, 0, output);
+      assert.deepEqual(calls, ["build", "d1 migrations apply DB --remote", "deploy"]);
+    }
+    const { $schema, ...base } = JSON.parse(readFileSync(join(root, "wrangler.base.jsonc"), "utf8").replace(/^\s*\/\/.*\n/gm, ""));
+    const { $schema: _, ...config } = json("wrangler.json");
+    assert.deepEqual(config, {
+      ...base, name: "our-photos", workers_dev: true,
+      r2_buckets: [{ binding: "BUCKET", bucket_name: "our-files" }],
+      d1_databases: [{ ...base.d1_databases[0], database_name: "our-data", database_id: ID }],
+    });
+    assert.equal((await run("node scripts/config.mjs --check", { WRANGLER_COMMAND: "deploy" })).status, 0);
+    const link = await run("npm run admin-link -- https://our-photos.ana.workers.dev");
+    assert.match(link.output, /https:\/\/our-photos\.ana\.workers\.dev\/join\/[0-9a-f]{64}/);
+  });
+
+  it("a copy made by the button can add vars, but not undo what updates bring", async () => {
+    const { run, write, read, json } = clone();
+    write("wrangler.jsonc", filled(read("wrangler.jsonc")).replace('"workers_dev": true,', '"workers_dev": true, "vars": { "CONTENT_SEARCH_PER_DAY": 20 },').replace("2026-12-17", "2020-01-01"));
+    assert.equal((await run("npm run deploy")).status, 0);
+    assert.equal(json("wrangler.json").vars.CONTENT_SEARCH_PER_DAY, 20);
+    assert.notEqual(json("wrangler.json").compatibility_date, "2020-01-01");
+  });
+
+  it("the button's file changes nothing for someone with settings.jsonc", async () => {
+    const { run, write, read, json } = clone();
+    write("wrangler.jsonc", filled(read("wrangler.jsonc")));
+    write("settings.jsonc", `{ "database_id": "${THEIRS}" }`);
+    assert.equal((await run("npm run deploy")).status, 0);
+    const { name, r2_buckets, d1_databases, workers_dev } = json("wrangler.json");
+    assert.deepEqual([name, r2_buckets[0].bucket_name, d1_databases[0].database_name, d1_databases[0].database_id, workers_dev], ["photos", "photos", "photos", THEIRS, undefined]);
+  });
+
+  it("a build machine refuses a copy without a database", async () => {
+    const { run } = clone();
+    const env = { CI: "true", WORKERS_CI: "1", WRANGLER_COMMAND: "deploy" };
+    refuses(await run("npm run deploy", env), /Deploy to Cloudflare/);
+    refuses(await run("node scripts/config.mjs --check", env), /Deploy to Cloudflare/);
   });
 });

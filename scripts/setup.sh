@@ -58,7 +58,7 @@ exists() {
   [[ $out =~ $missing ]] && return 1
   stop "$out" "" "Could not check what is in your Cloudflare account. Nothing was changed."
 }
-# Its ID and what is known about it. The list of the account: `d1 info` would use the ID in wrangler.jsonc.
+# Its ID and what is known about it. The list of the account: `d1 info` would use the ID in wrangler.json.
 database() {
   npx wrangler d1 list --json </dev/null | node -e '
     const list = JSON.parse(require("fs").readFileSync(0, "utf8"));

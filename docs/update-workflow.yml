@@ -1,0 +1,23 @@
+# Brings a copy made by the "Deploy to Cloudflare" button up to date. How to add it: "Updating" in the README.
+name: Update Photoflare
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Take the newest version, but keep wrangler.jsonc and .github
+        run: |
+          git fetch --depth 1 https://github.com/yesmeck/photoflare.git main
+          git rm -rq .
+          git checkout FETCH_HEAD -- .
+          git rm -rq --cached --ignore-unmatch .github
+          rm -rf .github
+          git checkout HEAD -- wrangler.jsonc .github
+          if git diff --cached --quiet; then echo "Already up to date."; exit; fi
+          git config user.name "Photoflare update"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Update Photoflare to $(git rev-parse --short FETCH_HEAD)"
+          git push

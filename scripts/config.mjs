@@ -1,4 +1,6 @@
-// Writes wrangler.jsonc: wrangler.base.jsonc, which everyone shares, with your own settings.jsonc on top.
+// Writes wrangler.json: wrangler.base.jsonc, which everyone shares, with your own settings.jsonc on top.
+// Wrangler prefers that file to wrangler.jsonc, which is there for the "Deploy to Cloudflare" button: Cloudflare writes the
+// database it made into the wrangler.jsonc of the person's own copy, and that copy then needs no settings.jsonc.
 //
 // The type check and the tests read wrangler.base.jsonc alone, so nobody's settings change their result.
 //   node scripts/config.mjs              for local work, which needs no settings
@@ -12,7 +14,8 @@ import { applyEdits, modify, parse, printParseErrorCode } from "jsonc-parser";
 
 const at = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
 const SETTINGS = at("settings.jsonc");
-const OUTPUT = at("wrangler.jsonc");
+const BUTTON = at("wrangler.jsonc");
+const OUTPUT = at("wrangler.json");
 const HEADER = "// Made by scripts/config.mjs from wrangler.base.jsonc and settings.jsonc. Don't edit it: change settings.jsonc instead.\n";
 const NEW_SETTINGS = `// Your own settings. Git ignores this file, so updates never touch it. Keep a copy somewhere safe.
 // What else can go in here: "Optional features and settings" in the README. Then run: npm run deploy
@@ -20,7 +23,8 @@ const NEW_SETTINGS = `// Your own settings. Git ignores this file, so updates ne
 `;
 const NO_SETTINGS = `There is no settings.jsonc, so it isn't known which database this is for. Nothing was changed.
 - First time here? Run: npm run setup
-- Already have a library? See "Moving your settings" in the README.`;
+- Already have a library? See "Moving your settings" in the README.
+- Used the "Deploy to Cloudflare" button? Then wrangler.jsonc has to have the "database_id" that Cloudflare put there.`;
 
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const isText = (value) => typeof value === "string" && value !== "";
@@ -47,8 +51,28 @@ function readJsonc(file) {
   return value;
 }
 
-/** Null when there is no such file. */
+/** What Cloudflare filled in for someone who used the button, as settings. Null in any other copy, which has no database there. */
+function readButton() {
+  if (!existsSync(BUTTON)) return null;
+  const { vars, ...own } = readJsonc(BUTTON);
+  const database_id = own.d1_databases?.find((one) => one.binding === "DB")?.database_id;
+  if (!KEYS.database_id[0](database_id)) return null;
+  if (!own.r2_buckets?.some((one) => one.binding === "BUCKET")) throw new Error('wrangler.jsonc has no bucket for "BUCKET". Nothing was changed.');
+  // The rest of what everyone shares comes from wrangler.base.jsonc, so that updates never have to touch this file.
+  for (const key of Object.keys(readJsonc(at("wrangler.base.jsonc")))) if (!["name", "r2_buckets", "d1_databases"].includes(key)) delete own[key];
+  return { database_id, vars, wrangler: own };
+}
+
+/** Null when there are none. */
 function readSettings() {
+  const settings = readOwnSettings();
+  if (settings?.database_id) return settings;
+  const button = readButton();
+  if (!button) return settings;
+  return { ...button, ...settings, vars: { ...button.vars, ...settings?.vars }, wrangler: { ...button.wrangler, ...settings?.wrangler } };
+}
+
+function readOwnSettings() {
   if (!existsSync(SETTINGS)) return null;
   const settings = readJsonc(SETTINGS);
   for (const [key, value] of Object.entries(settings)) {
@@ -91,8 +115,8 @@ function write(settings = readSettings()) {
   const current = existsSync(OUTPUT) ? readFileSync(OUTPUT, "utf8") : null;
   if (current === text) return;
   if (current !== null && !current.startsWith(HEADER)) {
-    throw new Error(`wrangler.jsonc is no longer edited by hand, and the one here would be lost. Nothing was changed.
-See "Moving your settings" in the README, then delete wrangler.jsonc.`);
+    throw new Error(`wrangler.json is made by this project, and the one here would be lost. Nothing was changed.
+See "Moving your settings" in the README, then delete wrangler.json.`);
   }
   writeFileSync(OUTPUT, text);
 }
@@ -102,7 +126,8 @@ function main([action, ...rest]) {
   else if (action === "--live") write(liveSettings());
   else if (action === "--check") {
     if (!/deploy|upload/.test(process.env.WRANGLER_COMMAND ?? "")) return;
-    if (render(liveSettings()) !== readFileSync(OUTPUT, "utf8")) throw new Error("Your settings changed since the last build. Nothing was deployed. Run: npm run deploy");
+    const settings = liveSettings();
+    if (!existsSync(OUTPUT) || render(settings) !== readFileSync(OUTPUT, "utf8")) throw new Error("Your settings changed since the last build. Nothing was deployed. Run: npm run deploy");
   } else if (action === "--get") console.log(readSettings()?.[rest[0]] ?? "");
   else if (action === "--set") {
     let text = existsSync(SETTINGS) ? readFileSync(SETTINGS, "utf8") : NEW_SETTINGS;

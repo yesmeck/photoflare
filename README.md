@@ -3,8 +3,8 @@
 Photoflare is a private photo and video library that you run on your own Cloudflare account. It opens in a web
 browser, on a phone or a computer. You can share albums with a link, and give family or friends a library of their own.
 
-It is for people who want their photos in one place that they control, without looking after a server. You need to be
-comfortable typing a few commands to set it up. After that, everyone else just opens a web address.
+It is for people who want their photos in one place that they control, without looking after a server. You set it up
+[with a button](#the-easy-way-a-button) or with a few commands. After that, everyone else just opens a web address.
 
 ![The library on a computer: a strip of photos from this day in earlier years, and below it photos of beaches and the sea, grouped by day](docs/images/library.webp)
 
@@ -53,7 +53,46 @@ The pictures are public domain photos from [these sources](docs/images/README.md
 
 ## Getting started
 
-### What you need
+### The easy way: a button
+
+You need no terminal, only a [Cloudflare account](https://dash.cloudflare.com/sign-up) and a [GitHub](https://github.com)
+account. Set aside half an hour, because step 4 can't wait.
+
+1. **Turn on R2**, Cloudflare's file storage. In the [dashboard](https://dash.cloudflare.com), open Storage & databases → R2 →
+   Overview and complete the checkout. Without this, step 2 fails.
+2. **Press the button.** Cloudflare asks to connect your GitHub account and shows a page with names. The name of the project
+   becomes part of your address, and passkeys only work at that address, so choose one you want to keep. Leave the build and
+   deploy commands as they are.
+
+   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/yesmeck/photoflare)
+
+3. **Wait for the build.** It compiles the app, which takes about 10 minutes: 7 in a test on a computer like
+   Cloudflare's, but not yet timed on Cloudflare itself. You can follow it on the page.
+4. **Open your new address right away and create your account.** It looks like `https://photoflare.<your-subdomain>.workers.dev`.
+   Enter your name, press **Create account with a passkey** and follow your device. Your empty library opens, and you are its
+   admin. If you'd rather have a password, press **Use a password instead**. A passkey is the
+   [safer choice](#passkeys-and-passwords).
+
+   **Whoever opens the address first can become the admin**, so don't share it before you did this. For safety it is only possible
+   in the first hour after the database was made, near the end of the build. If you were too late, the page says how to open it for
+   another hour from the Cloudflare dashboard.
+5. **Add a second passkey**, so that losing one device doesn't lock you out: Account → Passkeys → **Add another browser**.
+
+What it makes in your Cloudflare account: a website (a Worker), a bucket for the files and a database, all called `photoflare`
+unless you chose other names. In your GitHub account it makes [a copy of this project](#if-you-used-the-button), which holds your
+settings and no photos.
+
+**What it costs:** nothing for a small library. Over 10 GB of photos is charged, on the free plan too. See
+[Costs and limits](#costs-and-limits). Building uses some of the 3,000 free build minutes you have each month.
+
+If something goes wrong, see [Troubleshooting](#troubleshooting). Your settings work a little differently than in the rest of this
+page: see [If you used the button](#if-you-used-the-button).
+
+### With a terminal
+
+This is for people who are comfortable typing commands. You also need it to build the apps for phones and computers.
+
+#### What you need
 
 - A [Cloudflare account](https://dash.cloudflare.com/sign-up) with **R2** turned on. R2 is Cloudflare's file storage. In
   the dashboard, open Storage & databases → R2 → Overview and complete the checkout. It includes a
@@ -86,7 +125,7 @@ The pictures are public domain photos from [these sources](docs/images/README.md
 
   `nsh --version` should then print `nsh 0.9.0`. If the command isn't found, add `~/.local/bin` to your `PATH`.
 
-### Steps
+#### Steps
 
 1. **Get the code** and what it depends on.
 
@@ -158,6 +197,14 @@ the trash and Esc closes it.
 
 **Memories.** The library opens with "On this day" when you have photos from today's date in earlier years. Photos whose file
 doesn't say when they were taken are left out until you set their date in Details.
+
+**Photos without a date.** Some files don't say when they were taken. Photoflare then uses the date in the file name, such as
+`IMG_20190501_123456.jpg`, or else the date the file was last changed. Details say when a date is only such a guess. If there is
+nothing to go by, the photo is under "No date" at the end of the library. Set its date in Details to move it to its place.
+
+**Correcting older dates.** Photos you added before this was possible keep the date they have. If some may be wrong,
+Account shows **Dates to check**. It lists the date each has now and the one it would get. Untick those that are right, and
+press **Change dates**. You can undo this on the same page.
 
 **Map.** Photos appear here by themselves if the camera saved a location. If the page offers "Look for locations", some
 older items were never checked. Press it in a browser to read their files again.
@@ -325,8 +372,8 @@ Good to know:
 - The other buckets are only read. Nothing in them is changed or deleted.
 - Keep the tab open. If you stop, close it or lose the connection, open the page again **in the same browser** and continue.
 - Choosing the same folder twice is fine. What is already in your library is not copied again.
-- RAW files, documents and files that can't be read are listed with the reason. So are photos whose date may be wrong,
-  because the file didn't say when it was taken.
+- RAW files, documents and files that can't be read are listed with the reason. So are photos whose file
+  doesn't say when they were taken, with [the date they got](#everyday-use), if any.
 - Everything is stored a second time, which counts towards your storage.
 - On the free plan, about 5,000 photos fit in a day. At the limit the import pauses, and **the whole library is unavailable
   until 00:00 UTC**.
@@ -421,6 +468,35 @@ npm run deploy
 migrations, answer yes. Downloaded apps [update themselves](docs/apps.md#updates). Apps you built
 yourself have to be built again to get new features.
 
+### If you used the button
+
+Cloudflare made a copy of this project in your GitHub account. It has all the files as they were that day, but not their history,
+and it doesn't follow this project by itself. Every change in it puts a new version online, after a build of some minutes.
+
+**To be able to update,** add this once:
+
+1. Open [`docs/update-workflow.yml`](docs/update-workflow.yml) and copy all of it.
+2. In **your copy** on GitHub, press Add file → Create new file. Type `.github/workflows/update.yml` as the name, paste, and
+   press **Commit changes**.
+
+**To update,** open the Actions tab of your copy, choose **Update Photoflare** and press **Run workflow**. It replaces the files
+with the newest ones, except `wrangler.jsonc`, which has your names and your database. If you changed other files yourself, those
+changes are undone; you find them back in the history of your copy.
+
+**To change a setting,** edit `wrangler.jsonc` in your copy on GitHub. Where this page says `settings.jsonc`, put `vars` there, like
+`"vars": { "CONTENT_SEARCH_PER_DAY": 20 },` below the line with `"workers_dev"`. You don't need `npm run deploy`. Leave
+`database_id` and the names alone. Values that this page sets with `npx wrangler secret put` can be added in the Cloudflare
+dashboard, under Workers & Pages → your project → Settings → Variables and Secrets, with the type **Secret**.
+
+**If you are the admin and can't sign in anymore,** you need a terminal once, with Git, [Node.js](https://nodejs.org) and OpenSSL.
+Clone your copy and run this in its folder, with your own address. It prints a link that works once:
+
+```sh
+npm ci
+npx wrangler login
+npm run admin-link -- https://photoflare.<your-subdomain>.workers.dev
+```
+
 ### Moving your settings
 
 Only needed if you set Photoflare up before `settings.jsonc` existed, when your settings were in `wrangler.jsonc` and
@@ -450,7 +526,7 @@ Only needed if you set Photoflare up before `settings.jsonc` existed, when your 
 
    "Nothing to commit" is fine.
 
-3. Run `npm run config` and check in `wrangler.jsonc` that `database_id` is yours. Then run `npm run deploy`.
+3. Run `npm run config` and check in `wrangler.json` that `database_id` is yours. Then run `npm run deploy`.
 
 The Rust version is now chosen by itself. If you set it with `rustup override set`, run `rustup override unset`.
 
@@ -482,6 +558,9 @@ time.
 | Setup says that you are not signed in | Run `npx wrangler login`, then `npm run setup` again |
 | Setup stopped halfway | Run `npm run setup` again. It continues where it was |
 | "There is no settings.jsonc" | Run `npm run setup` for a new library. If you already have one, copy your `settings.jsonc` into this folder, or see [Moving your settings](#moving-your-settings) |
+| The button stops with an error about R2 | [Turn on R2](#the-easy-way-a-button). Then open Workers & Pages → your project → Deployments and retry the build, or press the button again with other names |
+| The button's build failed | Open Workers & Pages → your project → Deployments and look at the end of the build log. A failed download goes away when you press **Retry build**. If it says that a permission for D1 is missing, open your project → Settings → Build, look which API token it uses, and give that token the permission D1 → Edit under My Profile → API Tokens. Then retry |
+| After the button, your new library asks you to sign in | Somebody else created the account first. While it is empty, the simplest is to delete the Worker, the bucket and the database in the Cloudflare dashboard, and the copy on GitHub, and to press the button again. Then create your account right away |
 | `can't find crate for std` while building | Another Rust is used than the one from rustup. `which cargo` should show the one in `~/.cargo/bin`, not one from your system |
 | An error about `clang`, `llvm-ar`, `zstd-sys` or `wayland` while building | Install the build tools listed under [What you need](#what-you-need) |
 | The passkey isn't accepted | It only works at the address where it was made. See [Using your own domain](#using-your-own-domain) |
@@ -492,6 +571,7 @@ time.
 | The library fails for everyone, after a lot of uploading | A daily free limit was probably reached. It works again at 00:00 UTC |
 | "This file type isn't supported" | See the file types under [Everyday use](#everyday-use) |
 | A video has a plain gray picture | Your browser couldn't read that kind of video when you uploaded it. The original is stored and can be downloaded |
+| Old photos show up among new ones | Their files don't say when they were taken. Open Account → **Check dates** |
 | A photo is missing from Memories or the map | Its file has no date or no location. You can set the date in Details |
 | The map has no background | The map server didn't answer, or it blocked your site. Your photos still show. You can choose another with `MAP_TILES` |
 | The page says that the app could not be loaded | Reload it |
@@ -519,7 +599,7 @@ npm run admin-link -- --local
 | `npm run typecheck` | Type checks of the server and the app |
 | `cd app && nsh test` | Tests of the app and its Rust code |
 | `npm run setup` | The first deploy: creates the bucket and the database |
-| `npm run config` | Writes `wrangler.jsonc`, from `wrangler.base.jsonc` and your `settings.jsonc`. Most other commands do this too |
+| `npm run config` | Writes `wrangler.json`, from `wrangler.base.jsonc` and your `settings.jsonc`. Most other commands do this too |
 | `npm run deploy` | Every later deploy: builds, updates the database, deploys |
 | `npm run admin-link` | Prints a one-time link into the admin account, to add a passkey or set a new password |
 | `npm run release` | For the maintainer: [publishes new versions of the apps](docs/releasing.md) |

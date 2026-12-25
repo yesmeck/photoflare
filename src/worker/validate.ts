@@ -1,6 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import {
-  MAX_BULK, MAX_FINGERPRINTS, MAX_STORED, MAX_ZOOM, MIMES, USERNAME, USERNAME_RULE, type Area, type BulkAction, type Fingerprint, type NewPhoto,
+  MAX_BULK, MAX_DATES, MAX_FINGERPRINTS, MAX_STORED, MAX_ZOOM, MIMES, USERNAME, USERNAME_RULE,
+  type Area, type BulkAction, type DateChange, type Fingerprint, type NewPhoto,
 } from "../shared";
 
 const bad = (message: string): never => {
@@ -95,7 +96,16 @@ export function newPhoto(body: unknown): NewPhoto {
     exposure: optionalText(b.exposure, "exposure"),
     placeRead: b.placeRead === true,
     dateKnown: typeof b.dateKnown === "boolean" ? b.dateKnown : null,
+    onlyStored: b.onlyStored === true,
   };
+}
+
+export function dateChanges(value: unknown): Pick<DateChange, "id" | "from" | "to">[] {
+  if (!Array.isArray(value) || !value.length || value.length > MAX_DATES) return bad(`changes must list 1–${MAX_DATES} photos`);
+  return value.map((item) => {
+    const b = object(item);
+    return { id: text(b.id, "id", 40), from: dateTime(b.from), to: b.to === null ? null : dateTime(b.to) };
+  });
 }
 
 export function bulkRequest(body: unknown): { ids: string[]; op: BulkAction } {

@@ -5,6 +5,7 @@ import { addresses } from "./addresses";
 import * as auth from "./auth";
 import * as contents from "./contents";
 import * as contributors from "./contributors";
+import * as dates from "./dates";
 import * as devices from "./devices";
 import { setupState } from "./installation";
 import * as library from "./library";
@@ -221,7 +222,11 @@ app.get("/api/photos", async (c) => {
   );
 });
 
-app.get("/api/months", async (c) => c.json(await library.listMonths(c.env, c.var.user.id, filterOf((name) => c.req.query(name)))));
+/** The photos without a date only for those who ask, because older apps take every entry for a month. */
+app.get("/api/months", async (c) => {
+  const months = await library.listMonths(c.env, c.var.user.id, filterOf((name) => c.req.query(name)));
+  return c.json(c.req.query("undated") === "1" ? months : months.filter(({ month }) => month));
+});
 
 /** `date` is the date where the person is, which the server can't know. */
 app.get("/api/memories", async (c) => c.json(await library.listMemories(c.env, c.var.user.id, validate.date(c.req.query("date")))));
@@ -245,6 +250,13 @@ app.post("/api/photos/stored", async (c) => {
   const hashes = validate.hashes((validate.object(await c.req.json())).hashes);
   return c.json({ stored: await library.findStored(c.env, c.var.user.id, hashes) });
 });
+
+// ---- Dates that are only a guess ----
+
+app.get("/api/dates", async (c) => c.json(await dates.preview(c.env, c.var.user.id, c.req.query("after") ?? "")));
+app.get("/api/dates/count", async (c) => c.json(await dates.count(c.env, c.var.user.id)));
+app.post("/api/dates", async (c) => c.json(await dates.apply(c.env, c.var.user.id, validate.dateChanges(validate.object(await c.req.json()).changes))));
+app.post("/api/dates/undo", async (c) => c.json(await dates.undo(c.env, c.var.user.id)));
 
 app.post("/api/photos/bulk", async (c) => {
   const { ids, op } = validate.bulkRequest(await c.req.json());

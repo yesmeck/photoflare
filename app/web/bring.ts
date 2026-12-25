@@ -59,7 +59,7 @@ export async function bring(source: string, file: SourceFile, stopped: () => boo
     if (stopped()) throw new ApiError("Stopped", 499);
     return send("POST", `${base}/copy/${id}`, { id: file.id, version: file.version, part });
   };
-  const result = await add({ hash, mime, filename: nameOf(file).slice(-255), size: file.size, ...media.meta }, media, (id) =>
+  const result = await add({ hash, mime, filename: nameOf(file).slice(-255), size: file.size, ...media.meta, onlyStored: !time.ownTime }, media, (id) =>
     file.size <= PART_SIZE ? retry(() => copy(id)) : sendParts(id, file.size, (number, uploadId) => copy(id, { number, uploadId })));
   return {
     status: result.status,

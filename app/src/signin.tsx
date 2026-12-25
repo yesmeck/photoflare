@@ -94,7 +94,7 @@ export function SetupClosed(props: { onRetry: () => void }) {
     <Welcome title="Finish setting up">
       <Hint>This library has no account yet. For safety, the first one can only be created within an hour after setup, and that time is over. If this is your library, there are two ways to go on.</Hint>
       <Text class="text-[15px] font-semibold text-foreground">In the Cloudflare dashboard</Text>
-      <Hint>Open Storage & databases → D1 SQL database, choose the database of this library (usually “photos”) and open Console. Run this line, then reload this page within an hour:</Hint>
+      <Hint>Open Storage & databases → D1 SQL database, choose the database of this library (usually “photos” or “photoflare”) and open Console. Run this line, then reload this page within an hour:</Hint>
       <Text testID="reopen" class="select-text rounded-lg bg-muted px-3 py-2.5 font-mono text-[13px] text-foreground">{REOPEN}</Text>
       <View class="flex-row flex-wrap gap-2">
         <Button label={copied() ? "Copied" : "Copy"} onPress={() => void Clipboard.writeText(REOPEN).then(() => copied.set(true))} />

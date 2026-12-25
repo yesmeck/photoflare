@@ -65,7 +65,7 @@ test("the start button comes before the notes, so a phone shows it without scrol
 
 test("a finished import says where the photos are", async () => {
   const { app } = await start({ state: job("done", { added: 1 }) });
-  await app.waitFor("New ones are in your library, sorted by the date each was taken, so older ones are further down.");
+  await app.waitFor("New ones are in your library, sorted by the date each was taken, so older ones are further down and ones without a date come last.");
 });
 
 test("with a key, a bucket is chosen first, then folders at any depth", async () => {

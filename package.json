@@ -15,6 +15,13 @@
     "release": "bash scripts/release.sh",
     "admin-link": "bash scripts/admin-link.sh"
   },
+  "cloudflare": {
+    "bindings": {
+      "BUCKET": { "description": "Keeps your photos and videos. R2 has to be turned on in your account first." },
+      "DB": { "description": "Keeps what Photoflare knows about them: albums, dates, tags and who can sign in." },
+      "AI": { "description": "Only used if you turn on search by content. It is off." }
+    }
+  },
   "dependencies": {
     "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^14.2.1",

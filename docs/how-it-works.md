@@ -34,7 +34,7 @@ the `workers.dev` address contains the Worker's name, so renaming the Worker wou
 ## Settings
 
 `wrangler.base.jsonc` is what every installation has in common. `settings.jsonc` is yours, and Git ignores it.
-`scripts/config.mjs` puts the two together in `wrangler.jsonc`, which is also ignored and is the file that Wrangler reads. The
+`scripts/config.mjs` puts the two together in `wrangler.json`, which is also ignored and is the file that Wrangler reads. The
 npm commands do this by themselves. Before you run `npx wrangler` yourself after changing a setting, run `npm run config`.
 
 | In `settings.jsonc` | |
@@ -48,8 +48,30 @@ npm commands do this by themselves. Before you run `npx wrangler` yourself after
 | `wrangler` | Any other [Wrangler setting](https://developers.cloudflare.com/workers/wrangler/configuration/), such as `{ "routes": […] }`. Each replaces the shared one of that name completely |
 
 Anything that touches the live site stops when `settings.jsonc` or its `database_id` is missing. `npx wrangler deploy` checks
-that too, and that `wrangler.jsonc` is up to date. Local development works without settings. The tests and the type check read
+that too, and that `wrangler.json` is up to date. Local development works without settings. The tests and the type check read
 only `wrangler.base.jsonc`, so your settings can't change their result.
+
+## The Deploy to Cloudflare button
+
+The button needs a Wrangler file in the repository that says what to create. That is `wrangler.jsonc`, and nothing else uses it:
+Wrangler prefers `wrangler.json`, and `settings.jsonc` always wins. Its database ID is a placeholder, with which nothing can be
+deployed. Its names are `photoflare` rather than `photos`, so that the button never aims at a library made by `npm run setup`.
+
+What Cloudflare does with it:
+
+1. It makes a new repository in the person's own account, with one commit called "source repo import". The history and the
+   workflows in `.github/workflows` are not copied. It is not a fork, so GitHub offers no "Sync fork".
+2. It creates the bucket and the database, and writes their names and the database ID into the `wrangler.jsonc` of that copy.
+3. It runs `npm run build` and `npm run deploy` there, now and after every push. `scripts/config.mjs` takes the names, the ID and
+   any `vars` from `wrangler.jsonc`, and everything else from `wrangler.base.jsonc`. So an update never has to change
+   `wrangler.jsonc`. A test checks that the two files agree.
+
+The build machine has Node and GCC, but no Rust, Clang or NSH, and no root. `scripts/cloudflare-tools.sh` downloads them into the
+home folder, each with a fixed version and checksum. When you change the version of NSH, change it there too. `npm run deploy`
+doesn't build a second time if `npm run build` already ran in the same build.
+
+The database is updated right after the build and before the new version goes online, so the hour in which the first person can
+create their account starts when the site is about to open.
 
 ## Uploads and storage
 
@@ -181,8 +203,29 @@ takes a new link and starts empty. Copies that a browser already loaded can stay
 "On this day" goes by the calendar of the device you look at it on, and by the date the camera wrote down. Photos from 29 February
 also show up on the 28th in years without one.
 
-Files that don't say when they were taken only have the date they last changed. They are left out until someone sets a date in
-their details. For photos uploaded before the library kept track of that, it can't tell the difference and shows them.
+Photos whose file doesn't say when it was taken are left out until someone sets or confirms the date in their details. For photos uploaded before the library kept track of that, it can't tell the difference and shows them.
+
+## Dates
+
+`taken_at` is the first of these that exists:
+
+1. The time in the file: EXIF for photos, the recording time for MP4 and MOV. `date_known` is 1, as when someone sets the date.
+2. The date in the file's name (`src/name-date.ts`). The Worker reads it, so every app follows the same rule. Only complete, real
+   dates that aren't in the future count, and only in patterns that can hardly mean anything else. A name with two different
+   dates has none. `date_from` is `name`.
+3. The time the file was last changed, on a computer or phone, or in a bucket if the tool that copied it there kept it. It is often
+   right, so the photo stays among the others, but Details call it a guess. `date_from` is `file`.
+4. Nothing. This is for imports where only the time of the upload to the bucket is known, which says nothing about the photo.
+   `taken_at` is empty and `date_from` is `none`.
+
+An empty `taken_at` sorts after every date. So the index, the order and the paging are the same as without such photos, and they
+come last in the library, albums, search and share links, and in the choice of a cover. On the map they are where they were taken.
+Only dates of the first kind count as memories.
+
+Photos from before migration 0010 with `date_known` 0 have no `date_from`. The database can't tell whether their date is of the
+third or the fourth kind, so nothing changes until their owner decides on the page "Dates to check". What `taken_at` was is kept in
+`file_time`, and `redated_at` marks the photos that "Undo" puts back. Photos from before migration 0004 have no `date_known` either.
+They aren't on the page, because their date may well be the camera's.
 
 ## Map
 
@@ -243,6 +286,6 @@ this account's R2. With a key, buckets of every jurisdiction are listed.
 - Progress is kept in the browser. In another browser, choose the same folders again.
 - An album made from a folder is named after its path.
 - After a few automatic attempts a file counts as failed. "Try the failed ones again" goes over just those.
-- A photo whose file has no date gets the file's own time, if the tool that copied it there kept it (rclone does). Otherwise it gets
-  the day it was put into the bucket.
+- A photo whose file and name have no date gets the file's own time, if the tool that copied it there kept it (rclone does).
+  Otherwise it has [no date](#dates).
 - A photo takes about 7 requests and 20 database writes. The free plan's 100,000 a day of each are enough for roughly 5,000 photos.

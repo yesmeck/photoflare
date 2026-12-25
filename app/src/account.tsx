@@ -1,7 +1,7 @@
 // Who is signed in, what can get into the account, and for the admin, who else has a library here.
 import { host, openUrl, Scroll, signal, Text, View, type JSX } from "nsh";
 
-import { INVITE_DAYS, type Device, type Passkey, type PasswordInfo, type PendingInvite, type Person, type User } from "../../src/shared";
+import { INVITE_DAYS, type DateCounts, type Device, type Passkey, type PasswordInfo, type PendingInvite, type Person, type User } from "../../src/shared";
 import { connection, send } from "./api";
 import { createResource } from "./feed";
 import { formatBytes, plural } from "./format";
@@ -50,6 +50,7 @@ export function Account(props: { user: User; busy: boolean; bottom: number; onUs
   const act: Act = (action) => run(async () => { await action(); refresh(); });
 
   const passkeys = createResource<Passkey[]>(() => (isWeb ? "/api/account/passkeys" : null), version);
+  const dates = createResource<DateCounts>(() => "/api/dates/count", version);
   const password = createResource<PasswordInfo>(() => (isWeb ? "/api/account/password" : null), version);
 
   const signOut = async () => {
@@ -82,6 +83,13 @@ export function Account(props: { user: User; busy: boolean; bottom: number; onUs
             </>
           }
         />
+        <If when={(dates()?.unsure ?? 0) + (dates()?.redated ?? 0) > 0}>
+          <Section
+            title="Dates to check"
+            hint={dates()!.unsure ? `${plural(dates()!.unsure, "photo")} may have a wrong date, because ${dates()!.unsure === 1 ? "its file doesn’t" : "their files don’t"} say when they were taken.` : `${plural(dates()!.redated, "date")} changed. You can still undo that.`}
+            actions={<Button testID="dates" label="Check dates" onPress={() => go("/dates")} />}
+          />
+        </If>
         <If
           when={isWeb}
           else={

@@ -2,13 +2,13 @@
 import { computed, effect, Image, keymap, List, openUrl, Scroll, signal, Text, untracked, Video, View, type JSX, type ListRef } from "nsh";
 import { Button as Press, Input } from "nsh/base";
 
-import type { Photo, SharedPhoto } from "../../src/shared";
-import { formatBytes, formatDay, plural } from "./format";
+import type { DateFrom, Photo, SharedPhoto } from "../../src/shared";
+import { formatBytes, formatTaken, plural } from "./format";
 import type { Edit } from "./library";
 import { onBackButton } from "./route";
 import { asking, Icon, IconButton, isWide, Suggestions } from "./ui";
 
-type ViewerPhoto = Pick<SharedPhoto, "id" | "kind" | "takenAt" | "description">;
+type ViewerPhoto = Pick<SharedPhoto, "id" | "kind" | "takenAt" | "dateFrom" | "description">;
 
 export function Viewer<T extends ViewerPhoto>(props: {
   photo: T;
@@ -61,11 +61,11 @@ export function Viewer<T extends ViewerPhoto>(props: {
   onBackButton(() => (props.onClose(), true));
 
   return (
-    <View testID="viewer" role="dialog" accessibilityLabel={formatDay(props.photo.takenAt)} class="absolute inset-0 bg-stage" style={{ zIndex: 20 }}>
+    <View testID="viewer" role="dialog" accessibilityLabel={formatTaken(props.photo)} class="absolute inset-0 bg-stage" style={{ zIndex: 20 }}>
       <View class="flex-row items-center gap-1 px-2" style={{ paddingTop: "calc(env(safe-area-inset-top) + 6px)", paddingBottom: 6 }}>
         <IconButton icon="close" label="Close" tone="stage-foreground" onPress={props.onClose} />
         <Text class="flex-1 text-[15px] text-stage-foreground" style={{ numberOfLines: 1 }}>
-          {`${formatDay(props.photo.takenAt)}  ${props.photo.takenAt.slice(11, 16)}`}
+          {formatTaken(props.photo)}
         </Text>
         <If when={isWide()}>{props.actions}</If>
       </View>
@@ -148,15 +148,23 @@ export function readTime(text: string): string | null {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(iso) ? iso : null;
 }
 
+const DATE_FROM: Record<DateFrom, string> = {
+  name: "This date is from its name.",
+  file: "This is when it was last changed.",
+  unsure: "This may be when it was last changed, or when it was put into the place it was imported from.",
+  none: "Write the date here if you know it, like 2024-05-01 18:30.",
+};
+
 /** Belongs to one photo: it is made anew for the next. */
 export function Details(props: { photo: Photo; allTags: string[]; onSave: (patch: Edit) => void }) {
   const description = signal(props.photo.description);
-  const showTime = () => props.photo.takenAt.replace("T", " ");
+  const showTime = () => (props.photo.dateFrom === "none" ? "" : props.photo.takenAt.replace("T", " "));
   const taken = signal(showTime());
   const badTime = signal(false);
   const newTag = signal("");
 
   const saveTime = () => {
+    if (taken().trim() === showTime()) return badTime.set(false);
     const value = readTime(taken());
     badTime.set(value === null);
     if (value && value !== props.photo.takenAt) props.onSave({ takenAt: value });
@@ -207,11 +215,20 @@ export function Details(props: { photo: Photo; allTags: string[]; onSave: (patch
             value={taken()}
             onChange={(e) => taken.set(e.value)}
             onBlur={saveTime}
+            placeholder="No date"
             keyboardType="numbers-and-punctuation"
             class={STAGE_FIELD}
           />
           <If when={badTime()}>
             <Text class="text-[13px] text-stage-primary">Not saved. Write it like 2024-05-01 18:30.</Text>
+          </If>
+          <If when={props.photo.dateFrom}>
+            <Text testID="date-from" class="text-[13px] text-stage-muted">{`The file doesn’t say when it was taken. ${DATE_FROM[props.photo.dateFrom!]}`}</Text>
+          </If>
+          <If when={props.photo.dateFrom && props.photo.dateFrom !== "none"}>
+            <Press testID="date-right" onPress={() => props.onSave({ takenAt: props.photo.takenAt })} class="min-h-8 justify-center self-start">
+              <Text class="text-[15px] text-stage-primary">This date is right</Text>
+            </Press>
           </If>
         </View>
         <View class="gap-1.5">

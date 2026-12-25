@@ -8,8 +8,9 @@ import { Account, pageOrigin } from "./account";
 import { mediaUrl } from "./api";
 import { Backup } from "./backup";
 import { AlbumPeoplePage } from "./contributors";
+import { DatesToCheck } from "./dates";
 import { device, followDevice, pending, startDevice } from "./device";
-import { formatBytes, formatDay, formatDayOfYear, formatMonth, nextMonth, plural, yearsAgo } from "./format";
+import { formatBytes, formatDayOfYear, formatMonth, nextMonth, photoOf, plural, yearsAgo } from "./format";
 import { Grid, LoadFailed, Timeline } from "./grid";
 import { Import } from "./import";
 import { createLibrary, type Library, type View as Page } from "./library";
@@ -32,10 +33,11 @@ const EMPTY_TEXT: Record<string, [string, string]> = {
   tag: ["Nothing has this tag", "Tags are added from a photo’s details."],
 };
 const TITLES: Record<string, string> = {
-  all: "Library", favorites: "Favorites", videos: "Videos", trash: "Trash", albums: "Albums", account: "Account", backup: "Back up", memories: "On this day", map: "Map", similar: "Similar photos", import: "Import", place: "Taken here",
+  all: "Library", favorites: "Favorites", videos: "Videos", trash: "Trash", albums: "Albums", account: "Account", backup: "Back up", memories: "On this day", map: "Map", similar: "Similar photos", import: "Import", dates: "Dates to check", place: "Taken here",
 };
 
 const prevMonth = (before: string) => {
+  if (before === "0") return "";
   const [y = 0, m = 0] = before.split("-").map(Number);
   return m <= 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
 };
@@ -96,6 +98,9 @@ export function Main(props: { user: User; onUserChange: () => void; onSignOut: (
           <If when={lib.view().kind === "import"}>
             <PageHead lib={lib} title={title()} />
             <Import admin={props.user.isAdmin} bottom={bottom()} onImported={lib.refresh} />
+          </If>
+          <If when={lib.view().kind === "dates"}>
+            <DatesToCheck bottom={bottom()} onChanged={lib.refresh} header={<PageHead lib={lib} title={title()} />} />
           </If>
           <If when={lib.view().kind === "backup"}>
             <PageHead lib={lib} title={title()} />
@@ -221,7 +226,7 @@ function Tabs(props: { lib: Library }) {
     { to: "/", kinds: ["all"], icon: "library", label: "Library" },
     { to: "/albums", kinds: ["albums", "album", "people", "favorites", "videos", "memories", "map", "place", "similar", "tag", "trash"], icon: "album", label: "Albums" },
     ...(isWeb ? [] : [{ to: "/backup", kinds: ["backup"] as Page["kind"][], icon: "device" as const, label: "Back up" }]),
-    { to: "/account", kinds: ["account", "import"], icon: "person", label: "Account" },
+    { to: "/account", kinds: ["account", "import", "dates"], icon: "person", label: "Account" },
   ];
   return (
     <View role="tablist" class="flex-row border-t border-border bg-card" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
@@ -293,8 +298,8 @@ function Toolbar(props: { lib: Library; uploads: Uploads }) {
 
 async function jump(lib: Library) {
   const months = lib.months() ?? [];
-  const month = await askChoice({ title: "Jump to a month", choices: months.map((m) => ({ id: m.month, label: formatMonth(m.month), note: String(m.count) })) });
-  if (month) go(withQuery({ before: month === months[0]?.month ? null : nextMonth(month) }));
+  const month = await askChoice({ title: "Jump to a month", choices: months.map((m) => ({ id: m.month || "none", label: formatMonth(m.month), note: String(m.count) })) });
+  if (month) go(withQuery({ before: month === (months[0]?.month || "none") ? null : nextMonth(month === "none" ? "" : month) }));
 }
 
 function PageHead(props: { lib: Library; title: string }) {
@@ -304,8 +309,8 @@ function PageHead(props: { lib: Library; title: string }) {
   return (
     <View class="pb-1.5 pt-3">
       <View class="flex-row flex-wrap items-center gap-x-3.5 gap-y-2">
-        <If when={["place", "import"].includes(lib.view().kind) || (!isWide() && !["all", "albums", "account", "backup"].includes(lib.view().kind))}>
-          <IconButton icon="left" label="Back" onPress={() => back(lib.view().kind === "place" ? "/map" : lib.view().kind === "import" ? "/account" : "/albums")} class="-ml-3" />
+        <If when={["place", "import", "dates"].includes(lib.view().kind) || (!isWide() && !["all", "albums", "account", "backup"].includes(lib.view().kind))}>
+          <IconButton icon="left" label="Back" onPress={() => back(lib.view().kind === "place" ? "/map" : ["import", "dates"].includes(lib.view().kind) ? "/account" : "/albums")} class="-ml-3" />
         </If>
         <Title>{props.title}</Title>
         <If when={lib.hasPhotos() && total() !== undefined}>
@@ -347,7 +352,7 @@ function PageHead(props: { lib: Library; title: string }) {
       </If>
       <If when={lib.before()}>
         <View class="flex-row flex-wrap items-center gap-2">
-          <Hint>{`Starting from ${formatMonth(prevMonth(lib.before()!))}.`}</Hint>
+          <Hint>{prevMonth(lib.before()!) ? `Starting from ${formatMonth(prevMonth(lib.before()!))}.` : "Only photos without a date."}</Hint>
           <TextButton label="Back to newest" onPress={() => go(withQuery({ before: null }))} />
         </View>
       </If>
@@ -561,7 +566,7 @@ function OpenPhoto(props: { lib: Library }) {
           // Previews are single frames, so an animated GIF has to come from the original.
           full: mediaUrl(p.id, p.mime === "image/gif" ? "original" : "preview"),
           video: p.kind === "video" && p.addedBy === null ? mediaUrl(p.id, "original") : undefined,
-          label: p.description || p.filename || `Photo from ${formatDay(p.takenAt)}`,
+          label: p.description || p.filename || photoOf(p),
         })}
         actions={<If when={own()} else={removal()}>{ownActions()}</If>}
         caption={own() ? undefined : [`Added by ${photo().addedBy}`, photo().description, photo().kind === "video" && "Still from a video"].filter(Boolean).join(" · ")}

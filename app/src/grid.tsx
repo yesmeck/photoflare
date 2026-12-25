@@ -3,12 +3,12 @@ import { computed, Image, List, Scroll, Text, View, type JSX } from "nsh";
 import { Button as Press } from "nsh/base";
 
 import type { Month, SharedPhoto } from "../../src/shared";
-import { formatDay, formatDuration, formatMonth, nextMonth, plural } from "./format";
+import { formatDay, formatDuration, formatMonth, formatTaken, nextMonth, NO_DATE, plural } from "./format";
 import { page } from "./route";
 import { EDGE_GAP, Icon, TextButton } from "./ui";
 
 /** The part of a photo the grid needs; owner photos and shared photos both have it. */
-export type GridPhoto = Pick<SharedPhoto, "id" | "kind" | "width" | "height" | "takenAt"> & { favorite?: boolean; duration?: number | null };
+export type GridPhoto = Pick<SharedPhoto, "id" | "kind" | "width" | "height" | "takenAt" | "dateFrom"> & { favorite?: boolean; duration?: number | null };
 
 interface Tile { photo: GridPhoto; width: number }
 interface Group { label: string; ids: string[]; tiles: Tile[]; width: number }
@@ -23,6 +23,8 @@ const MIN_GROUP = 210;
 /** Panoramas and tall screenshots are cropped so they can't take over a row. */
 const ratioOf = (photo: GridPhoto) => Math.min(Math.max(photo.width / photo.height || 1, 0.6), 2.6);
 
+const dayOf = (photo: GridPhoto) => (photo.dateFrom === "none" ? "" : photo.takenAt.slice(0, 10));
+
 /** Short days share a row; a longer day takes rows of its own, stretched to fill the width. */
 export function layOut(photos: readonly GridPhoto[], width: number, target: number, dayLabel = formatDay): Row[] {
   const rows: Row[] = [];
@@ -33,13 +35,13 @@ export function layOut(photos: readonly GridPhoto[], width: number, target: numb
     band = [];
   };
   for (let from = 0; from < photos.length; ) {
-    const day = photos[from]!.takenAt.slice(0, 10);
+    const day = dayOf(photos[from]!);
     let to = from + 1;
-    while (to < photos.length && photos[to]!.takenAt.startsWith(day)) to++;
+    while (to < photos.length && dayOf(photos[to]!) === day) to++;
     const group = photos.slice(from, to);
     from = to;
 
-    const label = dayLabel(group[0]!.takenAt);
+    const label = day ? dayLabel(group[0]!.takenAt) : NO_DATE;
     const ids = group.map((p) => p.id);
     const natural = group.reduce((sum, p) => sum + ratioOf(p) * target, 0) + (group.length - 1) * GAP;
     if (natural <= width) {
@@ -164,7 +166,7 @@ function TileView(props: {
   tile: Tile; height: number; src: string; selected: boolean; selecting: boolean; onPress: (shift: boolean) => void; checks: boolean; onCheck: (shift: boolean) => void;
 }) {
   const photo = () => props.tile.photo;
-  const label = () => `${photo().kind === "video" ? "Video" : "Photo"} from ${formatDay(photo().takenAt)}, ${photo().takenAt.slice(11, 16)}`;
+  const label = () => `${photo().kind === "video" ? "Video" : "Photo"}${photo().dateFrom === "none" ? " without a date" : ` ${formatTaken(photo(), "from ").replace("  ", ", ")}`}`;
   return (
     <View class="group overflow-hidden rounded-[3px] bg-muted" style={{ width: props.tile.width, height: props.height }}>
       <View
@@ -219,7 +221,7 @@ export function Timeline(props: { months: Month[]; before: string | null; onJump
           return (
             <View class="pr-3">
               <If when={props.months[i() - 1]?.month.slice(0, 4) !== year()}>
-                <Text class="pb-0.5 pt-2 text-right text-xs text-muted-foreground">{year()}</Text>
+                <Text class="pb-0.5 pt-2 text-right text-xs text-muted-foreground">{year() || NO_DATE}</Text>
               </If>
               <Press
                 accessibilityLabel={`${formatMonth(m().month)}, ${plural(m().count, "item")}`}
