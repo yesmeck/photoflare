@@ -552,6 +552,8 @@ export async function purge(env: Env, now = Date.now()): Promise<number> {
   }
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now),
+    env.DB.prepare("DELETE FROM password_sessions WHERE expires_at < ?").bind(now),
+    env.DB.prepare("DELETE FROM password_attempts WHERE last_at < ?").bind(now - DAY),
     env.DB.prepare("DELETE FROM invites WHERE expires_at < ?").bind(now),
     env.DB.prepare("DELETE FROM album_invites WHERE expires_at < ?").bind(now),
     env.DB.prepare("DELETE FROM challenges WHERE expires_at < ?").bind(now),

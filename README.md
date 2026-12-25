@@ -24,8 +24,8 @@ comfortable typing a few commands to set it up. After that, everyone else just o
 - **Share an album** with a link. Visitors need no account and never get your originals.
 - **Collect photos together.** Let other people add to one of your albums.
 - **Clean up.** Find photos that look alike and choose which to keep.
-- **Give others their own library.** Everyone signs in with a passkey: a fingerprint, face or device PIN instead of a
-  password.
+- **Give others their own library.** Everyone signs in with a passkey: a fingerprint, face or device PIN. Those who want
+  one can use a [password](#passkeys-and-passwords) instead or as well.
 - **Back up a phone or computer** with an app that you [build yourself](docs/apps.md).
 - **Search by what is in a photo**, such as "beach" or "receipt". This is [off unless you turn it on](#search-by-content),
   because it can cost money.
@@ -110,19 +110,28 @@ The pictures are public domain photos from [these sources](docs/images/README.md
 
    This creates a bucket and a database, both called `photos`, builds the app and puts it online. The first build
    downloads the right version of Rust and compiles code, which can take several minutes. If you are asked to apply
-   migrations, answer yes: they create the tables in your new database. At the end you see an address and a link:
+   migrations, answer yes: they create the tables in your new database. At the end you see the address of your library:
 
    ```text
-   Open this within 24 hours, on the device you want to sign in with. It works once:
-   https://photos.<your-subdomain>.workers.dev/join/…
+   Your library is online. Open it now and create your account:
+
+     https://photos.<your-subdomain>.workers.dev
    ```
 
    If your account already has something called `photos`, setup tells you and asks before it uses it. To leave that alone,
    choose another name: `npm run setup -- --name family-photos`. If setup stops halfway, run it again. It continues where
    it was.
 
-4. **Open that link.** You see "Welcome to Photoflare". Enter your name, press **Create passkey** and follow your device.
-   Your empty library opens, and you are its admin.
+4. **Open that address right away** and create your account. Enter your name, press **Create account with a passkey** and
+   follow your device. Your empty library opens, and you are its admin. If you'd rather have a password, press **Use a
+   password instead**. A passkey is the [safer choice](#passkeys-and-passwords).
+
+   The address is public, so somebody else could get there first. That is why this page only opens in the first hour after
+   the database was made, and never again once there is an account. If you were too late, the page says how to open it for
+   another hour from the Cloudflare dashboard. Or run `npm run admin-link`, which prints a private link that works once.
+
+   If somebody else did get there first, `npm run admin-link` still lets you in. Remove their passkey or change their
+   password on the Account page.
 
 5. **Add a second passkey.** Open Account → Passkeys → **Add another browser** and use the link on your phone or another
    computer. Then losing one device doesn't lock you out.
@@ -171,13 +180,42 @@ cropped ones.
 
 **Inviting people.** As the admin, open Account → People → **Invite someone**. The link works once, for 7 days, and gives
 them a private library. There is no public sign-up. You see how much people store, but the app doesn't show you what. If
-someone loses their passkey, press **New sign-in link** next to their name. You can block people, and then delete them
+someone can't sign in anymore, press **New sign-in link** next to their name and send it to them. You can block people, and then delete them
 together with their photos.
+
+**Signing in.** Passkeys and passwords are on the Account page, for each person to manage. See
+[Passkeys and passwords](#passkeys-and-passwords).
 
 **Apps.** An installed app can back up the photos on a device and then free up space there. There are no ready-made
 downloads; [building and using the apps](docs/apps.md) explains how to make one. The website works without them.
 
 **Browsers.** Photoflare has mostly been tested in Chrome and Chromium.
+
+### Passkeys and passwords
+
+**A passkey is the safer choice.** Nobody can guess it, a fake website can't trick you into giving it away, and there is
+nothing to remember. If you use passkeys, you don't have to do anything about passwords.
+
+A password is optional. It is useful in a browser without passkeys or on a computer that isn't yours, and it works at every
+address of your library. Add, change or remove one under Account → Password. You choose a username to go with it.
+
+- It needs at least 15 characters, because it is the only thing that protects your photos. Spaces and any letters are
+  fine, so a few unrelated words work well. Common passwords are refused. Password managers and pasting work.
+- Changing it signs you out in your other browsers. Connected apps stay connected; you can disconnect them on the same page.
+- After five wrong passwords in a row, each next try has to wait: a minute at first, an hour at most. That doesn't affect
+  passkeys, links, or browsers that signed in with the password before.
+- You can't remove your last way to sign in.
+
+**If you forgot your password** or lost your passkey: Photoflare has no email, so it can't send you anything. Use one of these:
+
+1. In a browser where you are still signed in, open Account → **Add another browser**. Open that link where you want to
+   sign in, and add a passkey or set a new password there.
+2. Ask the admin for a new sign-in link. It works once, for 24 hours.
+3. If you are the admin, run `npm run admin-link` in the project folder.
+
+The admin never sees or chooses your password. But a link opens your library for whoever uses it, so the admin could use it
+instead of sending it to you. You would notice: setting a password with it signs you out everywhere, and the Account page
+marks a passkey or password that came from the admin's link.
 
 ## Optional features and settings
 
@@ -295,7 +333,7 @@ Good to know:
 
 ### Using your own domain
 
-A passkey only works at the address where it was made. So when you add a domain, list the old **and** the new address, and
+A passkey only works at the address where it was made. A password works at all of them. So when you add a domain, list the old **and** the new address, and
 people can move without losing access.
 
 1. In the Cloudflare dashboard, open Workers & Pages → `photos` → Settings → Domains & Routes → Add → Custom Domain. The domain
@@ -312,7 +350,7 @@ people can move without losing access.
    https://photos.example.com, https://photos.example.workers.dev
    ```
 
-3. Open the new address and press "Continue at …". Sign in there with the passkey you have and press **Continue**. You come
+3. Open the new address and press "Continue at …". Sign in there and press **Continue**. You come
    back to the new address, where you create a passkey for it. The link for this works once, for 15 minutes.
 4. Set `address` in `settings.jsonc` to the new address, so that `npm run admin-link` uses it.
 
@@ -322,8 +360,8 @@ Both addresses open the same library. Before you turn the old one off:
 - Share links and invitations that use the old address stop working with it.
 - Installed apps have to be disconnected and connected again with the new address.
 
-Take care with the list. Passkeys made at an address that isn't in it stop working, and anyone who opens the sign-in page can
-see it. If the old address is already gone, run `npm run admin-link -- https://photos.example.com` to get in as the admin,
+Take care with the list. Nobody can sign in at an address that isn't in it, and passkeys made there stop working. Anyone who
+opens the sign-in page can see the list. If the old address is already gone, run `npm run admin-link -- https://photos.example.com` to get in as the admin,
 and use "New sign-in link" under People for everyone else.
 
 ## Privacy
@@ -445,7 +483,9 @@ time.
 | `can't find crate for std` while building | Another Rust is used than the one from rustup. `which cargo` should show the one in `~/.cargo/bin`, not one from your system |
 | An error about `clang`, `llvm-ar`, `zstd-sys` or `wayland` while building | Install the build tools listed under [What you need](#what-you-need) |
 | The passkey isn't accepted | It only works at the address where it was made. See [Using your own domain](#using-your-own-domain) |
-| You lost every passkey | As the admin, run `npm run admin-link` and open the link it prints. Everyone else asks the admin for a new sign-in link |
+| You lost every passkey or forgot your password | As the admin, run `npm run admin-link` and open the link it prints. Everyone else asks the admin for a new sign-in link. [More ways](#passkeys-and-passwords) |
+| "Too many wrong passwords" | Wait as long as it says, or use a passkey or a link |
+| "Finish setting up" instead of a page to create your account | The first hour is over. The page says how to open it again |
 | "This link has expired or was already used" | Links work once. Make a new one |
 | The library fails for everyone, after a lot of uploading | A daily free limit was probably reached. It works again at 00:00 UTC |
 | "This file type isn't supported" | See the file types under [Everyday use](#everyday-use) |
@@ -462,7 +502,8 @@ Do step 1 of [Getting started](#steps). You don't need a Cloudflare account. The
 npm run dev
 ```
 
-It runs at http://localhost:5173, with its own local storage and database. In a second terminal, get a link to sign in with:
+It runs at http://localhost:5173, with its own local storage and database. Create your account there. If the database is
+more than an hour old, get a link in a second terminal instead:
 
 ```sh
 npm run admin-link -- --local
@@ -478,7 +519,7 @@ npm run admin-link -- --local
 | `npm run setup` | The first deploy: creates the bucket and the database |
 | `npm run config` | Writes `wrangler.jsonc`, from `wrangler.base.jsonc` and your `settings.jsonc`. Most other commands do this too |
 | `npm run deploy` | Every later deploy: builds, updates the database, deploys |
-| `npm run admin-link` | Prints a one-time link that adds a passkey to the admin account |
+| `npm run admin-link` | Prints a one-time link into the admin account, to add a passkey or set a new password |
 
 Local development and tests never call the AI.
 

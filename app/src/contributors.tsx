@@ -8,8 +8,8 @@ import { createResource } from "./feed";
 import { plural } from "./format";
 import type { Library } from "./library";
 import { back, go } from "./route";
-import { createAction, Welcome } from "./signin";
-import { askConfirm, askText, Button, Empty, ErrorText, Hint, IconButton, showLink, TextButton, Title } from "./ui";
+import { Welcome } from "./signin";
+import { askConfirm, askText, Button, createAction, Empty, ErrorText, Hint, IconButton, showLink, TextButton, Title } from "./ui";
 
 export function AlbumPeoplePage(props: { lib: Library; bottom: number }) {
   const { lib } = props;

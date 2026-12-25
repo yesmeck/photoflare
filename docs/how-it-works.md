@@ -16,6 +16,8 @@ the `workers.dev` address contains the Worker's name, so renaming the Worker wou
 | `src/worker/library.ts` | All access to photos and albums. Every query filters by user |
 | `src/worker/contributors.ts` | Who may add to an album |
 | `src/worker/auth.ts` | Passkeys, sessions and one-time links |
+| `src/worker/passwords.ts` | Passwords, and limiting guesses |
+| `src/worker/installation.ts` | Whether the first account can still be made |
 | `src/worker/addresses.ts` | The addresses the library opens at |
 | `src/worker/devices.ts` | Connected apps |
 | `src/worker/people.ts` | Accounts, and what the admin sees of them |
@@ -25,6 +27,7 @@ the `workers.dev` address contains the Worker's name, so renaming the Worker wou
 | `src/worker/similar.ts` | Grouping photos that look alike |
 | `src/worker/tiles.ts` | The background of the map |
 | `app/web/ingest.ts` | Preparing files for upload in a browser |
+| `app/web/password.ts` | Turning a password into a key, and refusing weak ones |
 | `app/ext/photoflare-native` | The same in the installed apps, in Rust |
 | `migrations/` | The database, step by step |
 
@@ -69,7 +72,8 @@ A daily job erases what has been in the trash for 30 days, uploads that were aba
 
 ## Signing in and one-time links
 
-There are no passwords. A browser session lasts 90 days. Sessions and one-time links are stored only as hashes.
+People sign in with a passkey or, if they want one, a password. A browser session lasts 90 days. Sessions and one-time links
+are stored only as hashes.
 
 | Link | Works once, for |
 |---|---|
@@ -81,11 +85,71 @@ There are no passwords. A browser session lasts 90 days. Sessions and one-time l
 Blocking someone signs them out, pauses their share links and hides what they added to other people's albums. Nothing is deleted.
 A blocked person can be unblocked, or deleted along with their files.
 
+A link into an existing account adds a passkey or sets a new password. The account's last way to sign in can't be removed.
+
 An app connects through the browser: it opens the site, the person approves it there, and the app gets a token of its own.
+
+### Passwords
+
+A Worker on the free plan gets 10 ms of CPU time per request, and Cloudflare stops PBKDF2 at 100,000 rounds, a sixth of what
+[OWASP advises](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). So the slow part runs in the
+browser:
+
+1. The browser asks for the salt that goes with a username. An unknown username gets one too, always the same.
+2. It makes a key with Argon2id: 64 MiB of memory, 3 passes. OWASP's minimum is 19 MiB and 2 passes.
+3. It sends the key. The Worker compares its SHA-256 with the one in the database.
+
+The database holds the username, salt, Argon2id settings and the SHA-256 of the key. Whoever gets a copy can't sign in with
+that, because it takes the key itself. To find a password they have to run Argon2id for every guess, as if the server had done
+it. The settings are stored per password, so they can be raised for new ones.
+
+What this doesn't do:
+
+- The server never sees a password, so only the browser can check that it is long enough and not a common one. Someone who
+  goes around that only weakens their own account.
+- On its way the key is worth as much as a password would be. HTTPS protects it, as it does the session cookie.
+- Anyone can ask for the salt of a username, and could start guessing offline before they have a copy of the database.
+  They couldn't check their guesses without one.
+- A password can be typed into a fake website. A passkey can't.
+
+The rules follow [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html): at least 15 characters, up to 256, nothing
+about kinds of characters, and a list of 11,000 common passwords of that length, which is part of the app
+(`scripts/common-passwords.mjs`).
+
+**Guessing.** Tries are limited per network address, roughly, by Cloudflare. In the database they are counted exactly per
+account: after five wrong ones in a row the next has to wait a minute, then two, up to an hour. NIST would turn the password
+off after 100. Here it keeps working at one try an hour, so that a stranger can't lock someone out. A browser that signed in
+with the password before has a cookie that gives it a count of its own. The answers are the same for a username that doesn't exist.
+
+**Changing it** takes a sign-in within the last 15 minutes, or the current password. It ends the person's other sessions,
+their unused links and codes for apps. Setting one with a link that the admin made does that too, even if there was no password before.
+
+A link from a signed-in browser also works when that browser signed in long ago. Otherwise nobody could recover a forgotten
+password with it. It is as strong as it was before there were passwords: it could always add a passkey.
+
+### The first account
+
+The first person to open a new library makes the admin's account. The Worker allows it only while all of this is true, and
+checks it in the same transaction that makes the account, so only one person can:
+
+- Nobody has ever been able to sign in. The database notes the first passkey or password for good, so removing them all
+  doesn't open the page again.
+- There are no photos and no albums.
+- The database was made less than an hour ago.
+
+After that hour it can be opened for another one, by someone with access to the Cloudflare account. The page shows this line
+for the database's console in the dashboard:
+
+```sql
+UPDATE installation SET open_until = unixepoch() * 1000 + 3600000
+```
+
+It does nothing in a library that has had an account. There, `npm run admin-link` is the way in.
 
 ### Addresses
 
-Without `ADDRESSES`, passkeys can be made and used at any address of the Worker. With it, only at the listed ones. It is a secret
+Without `ADDRESSES`, people can sign in at any address of the Worker. With it, only at the listed ones. A passkey works only
+at the address where it was made, a password at all of them. It is a secret
 and not a variable, so the domain isn't in the repository and deploys don't remove it. If the value isn't valid, nobody can sign
 in until it is corrected.
 

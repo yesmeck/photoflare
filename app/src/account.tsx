@@ -1,13 +1,14 @@
 // Who is signed in, what can get into the account, and for the admin, who else has a library here.
 import { host, openUrl, Scroll, signal, Text, View, type JSX } from "nsh";
 
-import { INVITE_DAYS, type Device, type Passkey, type PendingInvite, type Person, type User } from "../../src/shared";
+import { INVITE_DAYS, type Device, type Passkey, type PasswordInfo, type PendingInvite, type Person, type User } from "../../src/shared";
 import { connection, send } from "./api";
 import { createResource } from "./feed";
 import { formatBytes, plural } from "./format";
 import { go, hostOf, isWeb, movePath, page } from "./route";
-import { createAction, useAddresses } from "./signin";
-import { askConfirm, askText, Button, ErrorText, Heading, Hint, showLink, TextButton } from "./ui";
+import { call, NewPassword } from "./password";
+import { useAddresses } from "./signin";
+import { askConfirm, askText, Button, createAction, ErrorText, Heading, Hint, PasswordField, showLink, TextButton, toast } from "./ui";
 
 export const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const joinUrl = (token: string) => `${pageOrigin()}/join/${token}`;
@@ -47,6 +48,9 @@ export function Account(props: { user: User; bottom: number; onUserChange: () =>
   const { busy, error, run } = createAction();
   const act: Act = (action) => run(async () => { await action(); refresh(); });
 
+  const passkeys = createResource<Passkey[]>(() => (isWeb ? "/api/account/passkeys" : null), version);
+  const password = createResource<PasswordInfo>(() => (isWeb ? "/api/account/password" : null), version);
+
   const signOut = async () => {
     const sure =
       isWeb ||
@@ -80,12 +84,13 @@ export function Account(props: { user: User; bottom: number; onUserChange: () =>
         <If
           when={isWeb}
           else={
-            <Section title="Passkeys and devices" hint="Passkeys, connected devices and invitations are managed in the browser, where your passkey is.">
+            <Section title="Passkeys, password and devices" hint="Passkeys, your password, connected devices and invitations are managed in the browser.">
               <View class="flex-row"><Button icon="open" label="Open in browser" onPress={() => void openUrl(`${pageOrigin()}/account`)} /></View>
             </Section>
           }
         >
-          <Passkeys version={version()} busy={busy()} act={act} />
+          <Passkeys all={passkeys()} hasPassword={Boolean(password()?.username)} busy={busy()} act={act} />
+          <Password info={password()} hasPasskey={Boolean(passkeys()?.length)} onChange={refresh} />
           <Addresses />
           <Devices version={version()} act={act} />
           <If when={props.user.isAdmin}>
@@ -102,14 +107,13 @@ export function Account(props: { user: User; bottom: number; onUserChange: () =>
   );
 }
 
-function Passkeys(props: { version: number; busy: boolean; act: Act }) {
-  const passkeys = createResource<Passkey[]>(() => "/api/account/passkeys", () => props.version);
+function Passkeys(props: { all: Passkey[] | null; hasPassword: boolean; busy: boolean; act: Act }) {
   const link = () =>
     props.act(async () => {
       const { token } = await send<{ token: string }>("POST", "/api/account/link");
       void showLink({
         title: "Add another browser",
-        body: "Open this link in your other browser within 24 hours. It works once and opens your library, so don’t send it to anyone else.",
+        body: "Open this link in your other browser within 24 hours. It works once and opens your library, so don’t send it to anyone else. You can also set a new password with it.",
         url: joinUrl(token),
       });
     });
@@ -129,15 +133,106 @@ function Passkeys(props: { version: number; busy: boolean; act: Act }) {
         </>
       }
     >
-      <Each of={passkeys()} key={(p) => p.id}>
+      <Each of={props.all} key={(p) => p.id}>
         {(p) => (
           <Item title={p().label} note={p().current ? "Used for this session" : p().lastUsedAt ? `Last used ${date.format(p().lastUsedAt!)}` : `Added ${date.format(p().createdAt)}`}>
-            <If when={(passkeys()?.length ?? 0) > 1 && !p().current}>
+            <If when={((props.all?.length ?? 0) > 1 || props.hasPassword) && !p().current}>
               <TextButton label="Remove" onPress={() => void remove(p())} />
             </If>
           </Item>
         )}
       </Each>
+    </Section>
+  );
+}
+
+const Panel = (props: { children: JSX.Element }) => (
+  <View class="w-full max-w-[440px] gap-4 rounded-lg border border-border p-4">{props.children}</View>
+);
+
+function Password(props: { info: PasswordInfo | null; hasPasskey: boolean; onChange: () => void }) {
+  const { busy, error, run } = createAction();
+  const open = signal<"change" | "remove" | null>(null);
+  const current = signal("");
+  const { others } = useAddresses();
+  const has = () => Boolean(props.info?.username);
+  const close = () => { open.set(null); current.set(""); error.set(""); };
+  const confirmed = () => props.info?.confirmed ?? false;
+  const start = (what: "change" | "remove") => { props.onChange(); error.set(""); open.set(what); };
+  const confirmPasskey = () => void run(async () => { await call("passkey.confirm"); props.onChange(); });
+  const remove = () =>
+    void run(async () => {
+      const typed = confirmed() ? null : current();
+      if (typed === "") throw new Error("Enter your current password");
+      if (!(await askConfirm({ title: "Remove your password?", body: `You’ll sign in with a passkey only.${others().length > 0 ? " Make sure you have one for every address you use." : ""} Other browsers that used the password are signed out.`, confirm: "Remove password" }))) return;
+      await call("password.remove", { current: typed });
+      close();
+      props.onChange();
+    });
+  const WithPasskey = () => (
+    <If when={props.hasPasskey}>
+      <Button testID="confirm-passkey" disabled={busy()} label={busy() ? "Waiting for your passkey…" : "Confirm with a passkey"} onPress={confirmPasskey} />
+    </If>
+  );
+  return (
+    <Section
+      title="Password"
+      hint="Optional. It works in any browser and at every address of this library. Passkeys are the safer choice, because nobody can guess them or trick you into giving them away."
+      actions={<If when={props.info && !has() && !open()}><Button testID="add-password" label="Add a password" onPress={() => start("change")} /></If>}
+    >
+      <If when={has()}>
+        <Item
+          title={props.info?.username ?? ""}
+          note={`${props.info?.lastUsedAt ? `Last used ${date.format(props.info.lastUsedAt)}` : `Set ${date.format(props.info?.changedAt ?? 0)}`}${props.info?.byAdmin ? " · Set with a link from the admin" : ""}`}
+        >
+          <If when={!open()}>
+            <TextButton testID="change-password" label="Change" onPress={() => start("change")} />
+            <If when={props.hasPasskey}><TextButton testID="remove-password" label="Remove" onPress={() => start("remove")} /></If>
+          </If>
+        </Item>
+      </If>
+      <If when={open() === "change"}>
+        <Panel>
+          <If
+            when={has() || confirmed()}
+            else={
+              <>
+                <Hint>You signed in here a while ago, so confirm first that it’s you.</Hint>
+                <WithPasskey />
+                <TextButton label="Cancel" onPress={close} />
+              </>
+            }
+          >
+            <If when={!confirmed()}>
+              <Hint>{props.hasPasskey
+                ? "You signed in here a while ago. Confirm with a passkey, or enter your current password."
+                : "Forgot your current password? Press “Add another browser” above and open that link here to set a new one."}</Hint>
+              <WithPasskey />
+            </If>
+            <If when={has()}><Hint>Changing it signs you out in your other browsers. Connected apps stay connected; you can disconnect them below.</Hint></If>
+            <NewPassword
+              username={props.info?.username ?? ""} ask={confirmed() ? undefined : "current"} label={has() ? "Change password" : "Add password"} onCancel={close}
+              onSubmit={async (chosen) => {
+                await call("password.set", chosen);
+                toast(has() ? "Password changed" : "Password added");
+                close();
+                props.onChange();
+              }}
+            />
+          </If>
+        </Panel>
+      </If>
+      <If when={open() === "remove"}>
+        <Panel>
+          <If when={!confirmed()}>
+            <WithPasskey />
+            <PasswordField testID="current-password" label="Current password" value={current()} onChange={(v) => current.set(v)} onSubmit={remove} />
+          </If>
+          <Button testID="confirm-remove" primary disabled={busy()} label="Remove password" onPress={remove} />
+          <TextButton label="Cancel" onPress={close} />
+        </Panel>
+      </If>
+      <ErrorText>{error()}</ErrorText>
     </Section>
   );
 }
@@ -195,7 +290,7 @@ function People(props: { version: number; me: string; busy: boolean; act: Act })
   const recover = (p: Person) =>
     props.act(async () => {
       const { token } = await send<{ token: string }>("POST", `/api/people/${p.id}/link`);
-      void showLink({ title: `New sign-in link for ${p.name}`, body: `This adds a passkey to ${p.name}’s account, so only give it to them. It works once, for 24 hours.`, url: joinUrl(token) });
+      void showLink({ title: `New sign-in link for ${p.name}`, body: `Whoever opens this gets into ${p.name}’s account, so only give it to them. There they add a passkey or set a new password, which you never see. It works once, for 24 hours.`, url: joinUrl(token) });
     });
   const block = (p: Person) =>
     props.act(async () => {

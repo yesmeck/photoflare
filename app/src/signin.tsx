@@ -1,4 +1,4 @@
-// Getting in: a passkey in a browser, the browser's approval everywhere else.
+// Getting in: a passkey or a password in a browser, the browser's approval everywhere else.
 import { Clipboard, effect, host, Image, openUrl, Scroll, signal, Storage, Text, untracked, View, type JSX } from "nsh";
 import { Device } from "photoflare-native";
 
@@ -7,28 +7,10 @@ import icon from "../assets/icon.svg";
 import { MOVE_MINUTES } from "../../src/shared";
 import { createResource } from "./feed";
 import { go, hostOf, movePath, movingTo, page, route } from "./route";
-import { Button, ErrorText, Field, Hint, TextButton, Title } from "./ui";
+import { ChooseSignIn, PasswordSignIn } from "./password";
+import { Button, createAction, ErrorText, Field, Hint, TextButton, Title } from "./ui";
 
 const SCHEME = "photoflare";
-
-/** Runs one action at a time and keeps its error next to the button that caused it. */
-export function createAction() {
-  const busy = signal(false);
-  const error = signal("");
-  const run = async (action: () => Promise<unknown>) => {
-    if (busy()) return;
-    busy.set(true);
-    error.set("");
-    try {
-      await action();
-    } catch (err) {
-      error.set((err as Error).message);
-    } finally {
-      busy.set(false);
-    }
-  };
-  return { busy, error, run };
-}
 
 export function Welcome(props: { title: string; children: JSX.Element }) {
   return (
@@ -53,6 +35,13 @@ export function SignIn(props: { onDone: () => void }) {
   const { busy, error, run } = createAction();
   const { others, listed } = useAddresses();
   const to = movingTo();
+  // Whoever used a password here last time gets its fields at once, so that a password manager can fill them in.
+  const withPassword = signal(false);
+  void Storage.getItem("sign-in").then((last) => withPassword.set(last === "password"));
+  const done = (used: "passkey" | "password") => {
+    void Storage.setItem("sign-in", used).catch(() => {});
+    props.onDone();
+  };
   // Someone in the middle of something finishes it over there: an album's invitation, or connecting an app.
   const errand = () => /^\/(invited|connect)(\/|$)/.test(route().pathname);
   const continueAt = (address: string) =>
@@ -61,14 +50,17 @@ export function SignIn(props: { onDone: () => void }) {
     <Welcome title="Photoflare">
       <Button
         testID="sign-in" primary disabled={busy()} label={busy() ? "Waiting for your passkey…" : "Sign in with a passkey"}
-        onPress={() => void run(async () => { await host.call("passkey.signIn", null, { timeout: 0 }); props.onDone(); })}
+        onPress={() => void run(async () => { await host.call("passkey.signIn", null, { timeout: 0 }); done("passkey"); })}
       />
       <ErrorText>{error()}</ErrorText>
-      <If when={to}><Hint>{`Sign in here first, with the passkey you already have. Then you can add one for ${hostOf(to!)}.`}</Hint></If>
+      <If when={withPassword()} else={<TextButton testID="use-password" label="Use a password instead" onPress={() => withPassword.set(true)} />}>
+        <View class="gap-4 border-t border-border pt-4"><PasswordSignIn onDone={() => done("password")} /></View>
+      </If>
+      <If when={to}><Hint>{`Sign in here first, the way you always do. Then you can add one for ${hostOf(to!)}.`}</Hint></If>
       <If when={!to && others().length > 0}>
         <View class="gap-3 border-t border-border pt-4">
           <Text class="text-[15px] font-semibold text-foreground">{listed() ? "Passkey not working here?" : "This library has another address"}</Text>
-          <Hint>{!listed() ? "You can’t sign in at this one." : `A passkey only works at the address where it was made, and this is ${hostOf(page().origin)}. If you made yours at another address, ${errand() ? "carry on there" : "continue there once to add one for here"}.`}</Hint>
+          <Hint>{!listed() ? "You can’t sign in at this one." : `A passkey only works at the address where it was made, and this is ${hostOf(page().origin)}. If you made yours at another address, ${errand() ? "carry on there" : "continue there once to add one for here"}. A password works at every address.`}</Hint>
           <Each of={others()}>
             {(a) => <Button label={`Continue at ${hostOf(a())}`} disabled={busy()} onPress={() => void host.call("visit", continueAt(a()))} />}
           </Each>
@@ -77,27 +69,54 @@ export function SignIn(props: { onDone: () => void }) {
       <If when={!to && others().length === 0 && error()}>
         <Hint>{`A passkey only works at the address where it was made, and this is ${hostOf(page().origin)}. If you used another address before, sign in there.`}</Hint>
       </If>
-      <Hint>New here, or lost your passkey? Ask the person who runs this library for a link.</Hint>
+      <Hint>New here? You need an invitation from the person who runs this library. They can also send you a link if you can’t sign in anymore.</Hint>
     </Welcome>
   );
 }
 
+/** The first person to open a new library makes the account that runs it. */
+export function CreateAccount(props: { onDone: () => void }) {
+  return (
+    <Welcome title="Create your account">
+      <Hint>This is a new Photoflare library, and nobody uses it yet. Your account will be its admin: you decide who else gets one.</Hint>
+      <Hint>You’ll sign in with a passkey: your fingerprint, face or device PIN. A password works too, but a passkey is safer.</Hint>
+      <ChooseSignIn way={{ first: true }} name="" askName username={null} onDone={props.onDone} passkeyLabel="Create account with a passkey" passwordLabel="Create account" />
+    </Welcome>
+  );
+}
+
+const REOPEN = "UPDATE installation SET open_until = unixepoch() * 1000 + 3600000";
+
+/** Nobody made the first account in time. Opening it again takes access to the Cloudflare account, which proves whose it is. */
+export function SetupClosed(props: { onRetry: () => void }) {
+  const copied = signal(false);
+  return (
+    <Welcome title="Finish setting up">
+      <Hint>This library has no account yet. For safety, the first one can only be created within an hour after setup, and that time is over. If this is your library, there are two ways to go on.</Hint>
+      <Text class="text-[15px] font-semibold text-foreground">In the Cloudflare dashboard</Text>
+      <Hint>Open Storage & databases → D1 SQL database, choose the database of this library (usually “photos”) and open Console. Run this line, then reload this page within an hour:</Hint>
+      <Text testID="reopen" class="select-text rounded-lg bg-muted px-3 py-2.5 font-mono text-[13px] text-foreground">{REOPEN}</Text>
+      <View class="flex-row flex-wrap gap-2">
+        <Button label={copied() ? "Copied" : "Copy"} onPress={() => void Clipboard.writeText(REOPEN).then(() => copied.set(true))} />
+        <Button testID="retry" primary label="Reload" onPress={props.onRetry} />
+      </View>
+      <Text class="text-[15px] font-semibold text-foreground">In a terminal</Text>
+      <Hint>If you set it up from a computer, run this in the project folder. It prints a private link that works once:</Hint>
+      <Text class="select-text rounded-lg bg-muted px-3 py-2.5 font-mono text-[13px] text-foreground">npm run admin-link</Text>
+    </Welcome>
+  );
+}
+
+interface Invite { name: string; enrolled: boolean; username: string | null }
+
 export function Join(props: { token: string; onDone: () => void }) {
-  const invite = signal<{ name: string; enrolled: boolean } | string | null>(null);
-  const name = signal("");
-  request<{ name: string; enrolled: boolean }>(`/api/invites/${encodeURIComponent(props.token)}`).then(
-    (found) => { invite.set(found); name.set(found.name); },
+  const invite = signal<Invite | string | null>(null);
+  request<Invite>(`/api/invites/${encodeURIComponent(props.token)}`).then(
+    (found) => invite.set(found),
     (e: Error) => invite.set(e.message),
   );
-  const { busy, error, run } = createAction();
-  const found = () => (typeof invite() === "object" ? (invite() as { name: string; enrolled: boolean }) : null);
-  const submit = () =>
-    void run(async () => {
-      if (!name().trim()) throw new Error("Enter your name first");
-      await host.call("passkey.add", { token: props.token, name: name().trim() }, { timeout: 0 });
-      go("/", { replace: true });
-      props.onDone();
-    });
+  const found = () => (typeof invite() === "object" ? (invite() as Invite) : null);
+  const done = () => { go("/", { replace: true }); props.onDone(); };
   return (
     <>
       <If when={typeof invite() === "string"}>
@@ -110,14 +129,13 @@ export function Join(props: { token: string; onDone: () => void }) {
         <Welcome title={found()?.enrolled ? `Add this device, ${found()?.name}` : "Welcome to Photoflare"}>
           <Hint>
             {found()?.enrolled
-              ? "Create a passkey here to open your library on this device too."
-              : "This is your own private library. You’ll sign in with a passkey: your fingerprint, face or device PIN instead of a password."}
+              ? "Open your library on this device too. A passkey is the safer choice."
+              : "This is your own private library. You’ll sign in with a passkey: your fingerprint, face or device PIN. A password works too, but a passkey is safer."}
           </Hint>
-          <If when={!found()?.enrolled}>
-            <Field testID="name" label="Your name" value={name()} onChange={(v) => name.set(v)} onSubmit={submit} maxLength={60} />
-          </If>
-          <Button testID="create" primary disabled={busy()} label={busy() ? "Waiting for your passkey…" : "Create passkey"} onPress={submit} />
-          <ErrorText>{error()}</ErrorText>
+          <ChooseSignIn
+            way={{ token: props.token }} name={found()?.name ?? ""} askName={!found()?.enrolled} username={found()?.username ?? null} onDone={done} passkeyLabel="Create passkey"
+            passwordLabel={found()?.enrolled ? "Set password and sign in" : "Create account"}
+          />
         </Welcome>
       </If>
     </>
@@ -134,7 +152,7 @@ export function Move(props: { to: string }) {
     });
   return (
     <Welcome title={`Use your library at ${hostOf(props.to)}?`}>
-      <Hint>{`You’ll add a passkey there, for the same account and photos. Your passkeys for ${hostOf(page().origin)} keep working. You have ${MOVE_MINUTES} minutes to finish.`}</Hint>
+      <Hint>{`You’ll add a passkey or password there, for the same account and photos. Your passkeys for ${hostOf(page().origin)} keep working. You have ${MOVE_MINUTES} minutes to finish.`}</Hint>
       <View class="flex-row gap-2">
         <Button label="Cancel" onPress={() => go("/", { replace: true })} />
         <Button testID="move" primary disabled={busy()} label="Continue" onPress={leave} />
@@ -242,7 +260,7 @@ export function Connect(props: { onDone: () => void; link: () => string | null }
         when={attempt()}
         else={
           <>
-            <Hint>Your browser will open so you can sign in with your passkey and connect this device.</Hint>
+            <Hint>Your browser will open so you can sign in and connect this device.</Hint>
             <Field testID="server" code label="Library address" placeholder="https://photos.example.com" value={server()} onChange={(v) => server.set(v)} onSubmit={start} />
             <Button testID="connect" primary disabled={busy()} label="Continue in browser" onPress={start} />
           </>

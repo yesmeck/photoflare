@@ -206,6 +206,27 @@ export interface Passkey {
   current: boolean;
 }
 
+/** A person's password, as far as anyone gets to know. */
+export interface PasswordInfo {
+  /** Null without a password. */
+  username: string | null;
+  lastUsedAt: number | null;
+  changedAt: number | null;
+  /** Set through a link that the admin made. */
+  byAdmin: boolean;
+  /** Signed in so recently that changing it doesn't take the current one. */
+  confirmed: boolean;
+}
+
+/** How a browser turns a password into the key it signs in with. */
+export interface KeyRecipe {
+  kdf: string;
+  salt: string;
+}
+
+/** A new installation: whether the first person can make the admin's account right now. */
+export type SetupState = "open" | "closed";
+
 /** A phone, tablet or desktop app connected to an account. */
 export interface Device {
   id: string;
@@ -227,6 +248,12 @@ export interface PendingInvite {
   name: string;
   expiresAt: number;
 }
+
+/** What a new password needs: NIST's minimum for a password that is the only thing asked for, and room for a passphrase. */
+export const MIN_PASSWORD = 15;
+export const MAX_PASSWORD = 256;
+export const USERNAME = /^[a-z0-9][a-z0-9._-]{2,29}$/;
+export const USERNAME_RULE = "A username has 3 to 30 letters without accents, digits, dots, hyphens or underscores, and starts with a letter or digit.";
 
 export const INVITE_DAYS = 7;
 /** How long the link that takes someone to another address of the library works. */

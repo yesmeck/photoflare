@@ -2,3 +2,4 @@
 target/
 web/host.js
 web/heic.js
+web/password.js
