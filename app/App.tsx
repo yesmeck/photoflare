@@ -1,22 +1,31 @@
-import { mount, signal, UrlScheme, View } from "nsh";
+import { batch, mount, signal, UrlScheme, View } from "nsh";
 import { Window } from "nsh/desktop";
 
-import type { User } from "../src/shared";
+import type { SetupState, User } from "../src/shared";
 import { ApiError, connection, loadConnection, request, send, setConnection, setSignedOutHandler } from "./src/api";
 import { Invited } from "./src/contributors";
 import { forgetDevice } from "./src/device";
 import { Main } from "./src/main";
 import { isWeb, movingTo, restart, route } from "./src/route";
 import { SharedAlbum } from "./src/shared-album";
-import { Approve, Connect, Join, Move, SignIn } from "./src/signin";
+import { Approve, Connect, CreateAccount, Join, Move, SetupClosed, SignIn } from "./src/signin";
 import { Button, Empty, Questions, Toasts } from "./src/ui";
 
 /** The link that brings an approved connection back from the browser. */
 const link = signal<string | null>(null);
 if (!isWeb) UrlScheme.on("open", ({ url }) => link.set(url));
 
+/** For a browser that isn't signed in. */
+const Entrance = (props: { setup: SetupState | null; onDone: () => void }) => (
+  <If when={props.setup} else={<SignIn onDone={props.onDone} />}>
+    <If when={props.setup === "open"} else={<SetupClosed onRetry={props.onDone} />}><CreateAccount onDone={props.onDone} /></If>
+  </If>
+);
+
 function Gate(props: { joining?: string }) {
   const user = signal<User | null | undefined>(undefined);
+  /** Set while nobody has made the first account of a new library. */
+  const setup = signal<SetupState | null>(null);
   const error = signal("");
   /** The token of a link that lets someone with an account add to an album. */
   const invitation = () => route().pathname.match(/^\/invited\/([^/]+)$/)?.[1];
@@ -25,7 +34,8 @@ function Gate(props: { joining?: string }) {
     try {
       await loadConnection();
       if (!isWeb && !connection()) return user.set(null);
-      user.set((await request<{ user: User | null }>("/api/session")).user);
+      const session = await request<{ user: User | null; setup?: SetupState | null }>("/api/session");
+      batch(() => { setup.set(session.setup ?? null); user.set(session.user); });
     } catch (err) {
       // Signed out is already handled.
       if (!(err instanceof ApiError && err.status === 401)) error.set((err as Error).message);
@@ -56,7 +66,7 @@ function Gate(props: { joining?: string }) {
       }
     >
       <If when={!props.joining} else={<Join token={props.joining!} onDone={() => void load()} />}>
-        <If when={user() === null}>{isWeb ? <SignIn onDone={() => void load()} /> : <Connect onDone={() => void load()} link={link} />}</If>
+        <If when={user() === null}>{isWeb ? <Entrance setup={setup()} onDone={() => void load()} /> : <Connect onDone={() => void load()} link={link} />}</If>
         {/* Made anew for another person, so nothing of one library survives into the next. */}
         <Each of={user() ? [user()!] : []} key={(u) => u.id}>
           {(u) => (

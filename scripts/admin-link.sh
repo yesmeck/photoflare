@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prints a one-time link that adds a passkey to the admin account: the first one after setup,
-# or a new one if every device is lost. Needs access to the Cloudflare account, which is what proves you're the admin.
+# Prints a one-time link into the admin account, to add a passkey or set a new password: when every device is lost,
+# or when nobody created the first account within an hour after setup. Needs access to the Cloudflare account, which is what proves you're the admin.
 #   npm run admin-link            the live site, at the "address" in settings.jsonc
 #   npm run admin-link -- https://photos.example.com   the live site, at another of its addresses
 #   npm run admin-link -- --local local development
