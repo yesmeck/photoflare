@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 const SERVER = "https://library.test";
 
-function start(options: { platform: "linux" | "android" | "ios"; package?: string; refused?: boolean; backingUp?: Promise<void>; downloading?: Promise<void>; app?: { version: string; shell: boolean; canInstall: boolean }; fails?: boolean }) {
+function start(options: { platform: "linux" | "android" | "ios"; package?: string; downloaded?: string; refused?: boolean; backingUp?: Promise<void>; downloading?: Promise<void>; app?: { version: string; shell: boolean; canInstall: boolean }; fails?: boolean }) {
   const calls: string[] = [];
   const app = open("./App.tsx", {
     platform: options.platform,
@@ -11,6 +11,7 @@ function start(options: { platform: "linux" | "android" | "ios"; package?: strin
     storage: {
       connection: JSON.stringify({ server: SERVER, token: "t", mediaKey: "k" }),
       backup: JSON.stringify({ auto: false, wifiOnly: false, folders: ["/photos"] }),
+      ...(options.downloaded && { update: options.downloaded }),
     },
     network: {
       [`${SERVER}/api/session`]: { body: { user: { id: "u", name: "Ada", isAdmin: true } } },
@@ -137,4 +138,20 @@ test("code for newer native code is left alone, and the whole app offered", asyn
   await app.waitFor("Photoflare 1.1.0 is available");
   expect(app.shows("Install and restart")).toBe(true);
   expect(calls).toEqual(["check"]);
+});
+
+test("a version that didn't start is fetched again only when someone asks", async () => {
+  const { app, calls } = await start({ platform: "linux", package: "1.0.1", downloaded: "1.0.1" });
+  await app.waitUntil(() => calls.length === 1);
+  await app.press("Account: Ada");
+  await app.waitFor("Version 1.0.1 didn’t start, so you still have the one before.");
+  expect(calls).toEqual(["check"]);
+  await app.press("Check for updates");
+  await app.waitFor("Photoflare 1.0.1 is ready");
+});
+
+test("the version after one that didn't start is fetched as usual", async () => {
+  const { app } = await start({ platform: "linux", package: "1.0.2", downloaded: "1.0.1" });
+  await app.waitFor("Photoflare 1.0.2 is ready");
+  expect(app.storage().update).toBe("1.0.2");
 });

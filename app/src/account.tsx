@@ -101,7 +101,7 @@ export function Account(props: { user: User; busy: boolean; bottom: number; onUs
               <Section title={`Photoflare ${appVersion()}`} hint={updateStatus()}>
                 <View class="flex-row flex-wrap gap-2">
                   <InstallButton busy={props.busy} />
-                  <Button testID="check-updates" label="Check for updates" disabled={updates.doing() !== null} onPress={() => void check()} />
+                  <Button testID="check-updates" label="Check for updates" disabled={updates.doing() !== null} onPress={() => void check(true)} />
                 </View>
               </Section>
             </If>

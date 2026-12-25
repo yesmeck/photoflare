@@ -1,6 +1,6 @@
 // Keeping an installed app current. A new version's code comes as a signed package, which runs from the next start.
 // Only when that isn't enough (new native code) does the whole app have to be replaced. A browser always has the latest.
-import { effect, lifecycle, openUrl, platform, signal, Text, untracked, View } from "nsh";
+import { effect, lifecycle, openUrl, platform, signal, Storage, Text, untracked, View } from "nsh";
 import { isAvailable as canRestart } from "nsh/desktop";
 import {
   checkForPackage, checkForUpdate, downloadPackage, downloadUpdate, installAndRestart, restartToPackage, runningPackage, shellInfo, type AppUpdate,
@@ -18,6 +18,8 @@ const canUpdate = !isWeb && platform.os !== "ios";
 const ready = signal<string | null>(null);
 /** A newer app than the one installed. */
 const newer = signal<AppUpdate | null>(null);
+/** A version whose code didn't start here. The one before runs instead. */
+const broken = signal<string | null>(null);
 /** What is going on right now; the updater does one thing at a time. */
 const doing = signal<"check" | "install" | null>(null);
 const progress = signal<number | null>(null);
@@ -53,15 +55,27 @@ async function run(what: "check" | "install", work: () => Promise<void>) {
   }
 }
 
-export const check = () =>
+/** The version whose code was downloaded last. NSH goes back to the one before if it doesn't start, but doesn't say so. */
+const DOWNLOADED = "update";
+
+/** `asked`: somebody pressed the button, so a version that didn't start gets another chance. */
+export const check = (asked = false) =>
   run("check", async () => {
     checkedAt = Date.now();
     fetched = "";
+    broken.set(null);
     let refused: unknown = null;
     try {
       const found = await checkForPackage();
       if (found && fits(found.version) && found.version !== ready()) {
+        // Downloaded before, and yet not what runs. Without this, every other start would fail until the next version.
+        if (!asked && (await Storage.getItem(DOWNLOADED)) === found.version) {
+          broken.set(found.version);
+          newer.set(null);
+          return;
+        }
         await downloadPackage();
+        await Storage.setItem(DOWNLOADED, found.version);
         ready.set(found.version);
       }
     } catch (err) {
@@ -142,6 +156,7 @@ export function UpdateNotice(props: { busy: boolean }) {
 export const updateStatus = () => {
   if (problem()) return problem();
   if (doing() === "check") return "Checking for updates…";
+  if (broken()) return `Version ${broken()} didn’t start, so you still have the one before.`;
   if (ready()) return `Version ${ready()} is downloaded and starts next time you open the app.`;
   if (newer()?.shell) return "You have the latest version. You can also replace the whole app, but you don’t have to.";
   if (newer()) return `Version ${newer()!.version} is available.`;

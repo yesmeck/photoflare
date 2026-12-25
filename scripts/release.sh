@@ -84,6 +84,7 @@ npm test
 echo "== Building"
 # The compiler notes where each source file was, which would put your user name and folders into every app.
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/build/photoflare"
+export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$HOME=/build"
 # Only these builds look for updates. One that somebody makes for themselves must not turn into this repository's.
 cp app/nsh.json app/.nsh/nsh.json.original
 trap 'cp app/.nsh/nsh.json.original app/nsh.json' EXIT
