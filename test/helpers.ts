@@ -2,7 +2,7 @@ import { applyD1Migrations, createExecutionContext, waitOnExecutionContext } fro
 import { env, exports } from "cloudflare:workers";
 import { isoCBOR } from "@simplewebauthn/server/helpers";
 import { expect } from "vitest";
-import type { Page, Photo } from "../src/shared";
+import type { KeyRecipe, Page, Photo } from "../src/shared";
 import worker from "../src/worker/index";
 import { hashToken } from "../src/worker/auth";
 
@@ -81,9 +81,10 @@ export class Client {
 export async function reset() {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
   await env.DB.batch(
-    ["album_invites", "album_members", "album_photos", "photo_tags", "albums", "photos", "sessions", "passkeys", "invites", "challenges", "devices", "device_codes"]
+    ["album_invites", "album_members", "album_photos", "photo_tags", "albums", "photos", "sessions", "passkeys", "password_sessions", "passwords", "password_attempts", "invites", "challenges", "devices", "device_codes"]
       .map((t) => env.DB.prepare(`DELETE FROM ${t}`))
-      .concat(env.DB.prepare("DELETE FROM users WHERE id <> 'owner'"), env.DB.prepare("UPDATE users SET name = 'Owner', status = 'active'")),
+      .concat(env.DB.prepare("DELETE FROM users WHERE id <> 'owner'"), env.DB.prepare("UPDATE users SET name = 'Owner', status = 'active'"),
+        env.DB.prepare("UPDATE installation SET claimed_at = NULL, open_until = (unixepoch() + 3600) * 1000")),
   );
 }
 
@@ -101,6 +102,16 @@ export async function signedIn(userId: string): Promise<Client> {
   client.cookies.set("photos_session", token);
   return client;
 }
+
+/** What a browser sends for a password. Not Argon2id, which can't run in here and which the server doesn't notice. */
+export async function keyFor(client: Client, username: string, password: string) {
+  const res = await client.send("/api/auth/password/options", { username });
+  expect(res.status).toBe(200);
+  const { kdf, salt } = (await res.json()) as KeyRecipe;
+  return { username, kdf, key: hex(await sha256(bytes(`${kdf} ${salt} ${password}`))) };
+}
+export const passwordLogin = async (client: Client, username: string, password: string) =>
+  client.send("/api/auth/password/verify", await keyFor(client, username, password));
 
 /** A software authenticator holding one ES256 passkey. */
 export class Authenticator {
@@ -164,14 +175,14 @@ export class Authenticator {
     });
   }
 
-  async register(client: Client, by: { token: string; name: string } | Record<string, never>) {
+  async register(client: Client, by: { token: string; name: string } | { first: true; name: string } | Record<string, never>) {
     const res = await client.send("/api/auth/register/options", by);
     if (!res.ok) return res;
     const { challenge } = (await res.json()) as { challenge: string };
     return client.send("/api/auth/register/verify", { response: await this.attest(challenge, client.origin), label: "Test device" });
   }
-  async login(client: Client, origin = client.origin) {
-    const { challenge } = (await (await client.send("/api/auth/login/options")).json()) as { challenge: string };
-    return client.send("/api/auth/login/verify", { response: await this.assert(challenge, origin) });
+  async login(client: Client, origin = client.origin, path = "/api/auth/login") {
+    const { challenge } = (await (await client.send(`${path}/options`)).json()) as { challenge: string };
+    return client.send(`${path}/verify`, { response: await this.assert(challenge, origin) });
   }
 }

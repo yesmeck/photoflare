@@ -68,10 +68,10 @@ To sign the app as your own, for iOS or an app store, first change `id` in `app/
 ## Connecting it
 
 1. Open the app. Under **Library address**, enter the address of your library, like `https://photos.example.com`.
-2. Press **Continue in browser**. Your library opens. Sign in with your passkey if it asks, and press **Connect**.
+2. Press **Continue in browser**. Your library opens. Sign in if it asks, with a passkey or a password, and press **Connect**.
 3. The app opens again. If it doesn't, copy the code from the browser into the app. The code works once, for five minutes.
 
-The app can see, add, change and delete everything in your library. It can't manage passkeys, people or other apps. Connected
+The app can see, add, change and delete everything in your library. It can't manage passkeys, passwords, people or other apps. Connected
 apps are listed on the Account page in the browser, where you can disconnect them.
 
 ## Backing up

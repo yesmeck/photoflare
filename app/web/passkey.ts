@@ -11,14 +11,18 @@ function explain(err: unknown): never {
 
 type Options<T extends (arg: never) => unknown> = Parameters<T>[0] extends { optionsJSON: infer O } ? O : never;
 
-export async function signIn(): Promise<void> {
-  const optionsJSON = await send<Options<typeof startAuthentication>>("POST", "/api/auth/login/options");
+async function authenticate(path: string): Promise<void> {
+  const optionsJSON = await send<Options<typeof startAuthentication>>("POST", `${path}/options`);
   const response = await startAuthentication({ optionsJSON }).catch(explain);
-  await send("POST", "/api/auth/login/verify", { response });
+  await send("POST", `${path}/verify`, { response });
 }
 
-/** With an invite this joins or adds a device; without one it adds a passkey to the signed-in account. */
-export async function addPasskey(invite?: { token: string; name: string }): Promise<void> {
+export const signIn = () => authenticate("/api/auth/login");
+/** Shows once more that it is still the same person. */
+export const confirmPasskey = () => authenticate("/api/account/confirm");
+
+/** With an invite, or as the first person here, this joins or adds a device; without one it adds a passkey to the signed-in account. */
+export async function addPasskey(invite?: { token: string; name: string } | { first: true; name: string }): Promise<void> {
   const optionsJSON = await send<Options<typeof startRegistration>>("POST", "/api/auth/register/options", invite ?? {});
   const response = await startRegistration({ optionsJSON }).catch(explain);
   await send("POST", "/api/auth/register/verify", { response, label: deviceLabel() });

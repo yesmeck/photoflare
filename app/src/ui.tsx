@@ -1,5 +1,5 @@
 // The app's controls: icons, buttons, fields, the questions it asks and the short messages it shows.
-import { Clipboard, Image, safeArea, Scroll, signal, Text, token, View, windowSize, type JSX, type Tokens } from "nsh";
+import { Clipboard, Image, safeArea, Scroll, signal, Text, token, View, windowSize, type AutoComplete, type JSX, type Tokens } from "nsh";
 import { Button as Press, Dialog, Input } from "nsh/base";
 
 import { iconSource, type IconName } from "./icons";
@@ -90,11 +90,14 @@ export const FIELD = "min-h-10 rounded-lg border border-border bg-background px-
 
 export function Field(props: {
   label: string; value: string; onChange: (value: string) => void; onSubmit?: () => void; autoFocus?: boolean; maxLength?: number;
-  placeholder?: string; code?: boolean; testID?: string;
+  placeholder?: string; code?: boolean; testID?: string; autoComplete?: AutoComplete; masked?: boolean; action?: JSX.Element;
 }) {
   return (
     <View class="gap-1.5">
-      <Text class="text-[13px] text-muted-foreground">{props.label}</Text>
+      <View class="flex-row items-center justify-between">
+        <Text class="text-[13px] text-muted-foreground">{props.label}</Text>
+        {props.action}
+      </View>
       <Input
         testID={props.testID}
         accessibilityLabel={props.label}
@@ -106,11 +109,44 @@ export function Field(props: {
         placeholder={props.placeholder}
         autoCapitalize={props.code ? "none" : "sentences"}
         autoCorrect={!props.code}
+        autoComplete={props.autoComplete}
+        masked={props.masked}
         returnKeyType="done"
         class={FIELD}
       />
     </View>
   );
+}
+
+/** Can be shown while typing, instead of being asked for twice. */
+export function PasswordField(props: { label: string; value: string; onChange: (value: string) => void; onSubmit: () => void; isNew?: boolean; testID: string }) {
+  const shown = signal(false);
+  return (
+    <Field
+      testID={props.testID} code label={props.label} value={props.value} onChange={props.onChange} onSubmit={props.onSubmit}
+      masked={!shown()} autoComplete={props.isNew ? "new-password" : "current-password"}
+      action={<TextButton label={shown() ? "Hide" : "Show"} onPress={() => shown.set(!shown())} />}
+    />
+  );
+}
+
+/** Runs one action at a time and keeps its error next to the button that caused it. */
+export function createAction() {
+  const busy = signal(false);
+  const error = signal("");
+  const run = async (action: () => Promise<unknown>) => {
+    if (busy()) return;
+    busy.set(true);
+    error.set("");
+    try {
+      await action();
+    } catch (err) {
+      error.set((err as Error).message);
+    } finally {
+      busy.set(false);
+    }
+  };
+  return { busy, error, run };
 }
 
 export function Empty(props: { title: string; body: string; children?: JSX.Element }) {

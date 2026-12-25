@@ -110,5 +110,12 @@ site=$(grep '"type":"deploy"' "$output" | grep -oE 'https://[^" /]+\.workers\.de
 [ -n "$site" ] || stop "Your site is online, but its address could not be read. Add it to settings.jsonc, like:" \
   '  "address": "https://photos.example.com"' "Then run: npm run admin-link"
 config --set "address=$site"
+if made database; then
+  printf '%s\n' "" "Your library is online. Open it now and create your account:" "" "  $site" "" \
+    "Do it right away: whoever opens it first can become the admin. For safety, that is only possible for an hour." \
+    "If the time is over, run 'npm run admin-link' for a private link."
+else
+  # Someone may already have an account in there, and then the page for the first one doesn't open.
+  npm run -s admin-link
+fi
 rm -f .wrangler/setup
-npm run -s admin-link

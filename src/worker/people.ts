@@ -11,10 +11,11 @@ export async function listPasskeys(env: Env, user: Session): Promise<Passkey[]> 
   return results.map((p) => ({ ...p, current: p.id === user.passkeyId }));
 }
 
-/** Also signs out every session started with it. The last passkey stays, or the account would be locked out. */
+/** Also signs out every session started with it. The last way to sign in stays, or the account would be locked out. */
 export async function removePasskey(env: Env, userId: string, id: string): Promise<boolean> {
   const { meta } = await env.DB.prepare(
-    `DELETE FROM passkeys WHERE id = ?1 AND user_id = ?2 AND (SELECT count(*) FROM passkeys WHERE user_id = ?2) > 1`,
+    `DELETE FROM passkeys WHERE id = ?1 AND user_id = ?2 AND 
+       (SELECT count(*) FROM passkeys WHERE user_id = ?2) + (SELECT count(*) FROM passwords WHERE user_id = ?2) > 1`,
   )
     .bind(id, userId)
     .run();
@@ -64,6 +65,7 @@ export async function setBlocked(env: Env, id: string, blocked: boolean): Promis
       id,
     ),
     env.DB.prepare("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE id = ? AND status = 'blocked')").bind(id),
+    env.DB.prepare("DELETE FROM password_sessions WHERE user_id IN (SELECT id FROM users WHERE id = ? AND status = 'blocked')").bind(id),
     env.DB.prepare("DELETE FROM devices WHERE user_id IN (SELECT id FROM users WHERE id = ? AND status = 'blocked')").bind(id),
   ]);
   return updated!.meta.changes > 0;
@@ -74,6 +76,7 @@ export async function deletePerson(env: Env, id: string): Promise<boolean> {
   const [updated] = await env.DB.batch([
     env.DB.prepare("UPDATE users SET status = 'deleted' WHERE id = ? AND is_admin = 0 AND status = 'blocked'").bind(id),
     env.DB.prepare("DELETE FROM passkeys WHERE user_id IN (SELECT id FROM users WHERE id = ? AND status = 'deleted')").bind(id),
+    env.DB.prepare("DELETE FROM passwords WHERE user_id IN (SELECT id FROM users WHERE id = ? AND status = 'deleted')").bind(id),
   ]);
   return updated!.meta.changes > 0;
 }

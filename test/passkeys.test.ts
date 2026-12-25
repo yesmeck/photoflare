@@ -20,7 +20,7 @@ describe("joining", () => {
   it("creates an account once per link", async () => {
     const token = await createInvite(env, "Ana", null);
     const client = new Client();
-    expect(await client.json(`/api/invites/${token}`)).toEqual({ name: "Ana", enrolled: false });
+    expect(await client.json(`/api/invites/${token}`)).toEqual({ name: "Ana", enrolled: false, username: null });
     const key = await Authenticator.create();
     expect((await key.register(client, { token, name: "Ana B" })).status).toBe(200);
     expect(await whoami(client)).toMatchObject({ name: "Ana B", isAdmin: false });

@@ -1,10 +1,11 @@
-/** What the app asks of the browser it runs in: passkeys, and reading the files people hand it. */
+/** What the app asks of the browser it runs in: passkeys, passwords, and reading the files people hand it. */
 import { bring, supports } from "./bring";
 import { send } from "./http";
 import { createImporter, type Issue, type State } from "./importer";
 import { importStore } from "./import-store";
 import { ACCEPT, filesFromDrop, ingest, lookAt, mimeOf, readPlace } from "./ingest";
-import { addPasskey, signIn } from "./passkey";
+import { addPasskey, confirmPasskey, signIn } from "./passkey";
+import { removePassword, setPassword, signInWithPassword } from "./passwords";
 
 interface Player {
   hostEvent(name: string, payload: unknown): void;
@@ -82,7 +83,11 @@ const functions = new Map<string, (args: never) => unknown>([
   // Not `openUrl`: a new tab opened after a wait is blocked as a pop-up.
   ["visit", (url: string) => location.assign(url)],
   ["passkey.signIn", signIn],
-  ["passkey.add", (invite: { token: string; name: string } | null) => addPasskey(invite ?? undefined)],
+  ["passkey.add", (invite: Parameters<typeof addPasskey>[0] | null) => addPasskey(invite ?? undefined)],
+  ["passkey.confirm", confirmPasskey],
+  ["password.signIn", signInWithPassword],
+  ["password.set", setPassword],
+  ["password.remove", removePassword],
   ["files.pick", pick],
   ["files.upload", upload],
   ["files.fingerprint", lookAt],

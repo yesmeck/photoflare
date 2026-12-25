@@ -45,7 +45,7 @@ export async function findDevice(env: Env, by: "token" | "media", secret: string
   )
     .bind(await hashToken(secret))
     .first<{ id: string; name: string; is_admin: number; device_id: string }>();
-  return row && { id: row.id, name: row.name, isAdmin: row.is_admin === 1, passkeyId: null, deviceId: row.device_id };
+  return row && { id: row.id, name: row.name, isAdmin: row.is_admin === 1, passkeyId: null, deviceId: row.device_id, signedInAt: 0 };
 }
 
 /**

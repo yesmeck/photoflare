@@ -55,10 +55,11 @@ describe("setup and settings", { concurrency: 4 }, () => {
     const { run, json } = clone();
     const { status, output, calls } = await run("npm run setup");
     assert.equal(status, 0, output);
-    assert.match(output, /https:\/\/photos\.ana\.workers\.dev\/join\/[0-9a-f]{64}/);
+    assert.match(output, /create your account:\s+https:\/\/photos\.ana\.workers\.dev\n[^]*right away[^]*npm run admin-link/);
+    assert.doesNotMatch(output, /\/join\//);
     assert.deepEqual(json("settings.jsonc"), { database_id: ID, address: "https://photos.ana.workers.dev" });
     assert.equal(json("wrangler.jsonc").d1_databases[0].database_id, ID);
-    assert.deepEqual(changes(calls).map((c) => c.split(" --")[0]), ["r2 bucket create photos", "d1 create photos", "build", "d1 migrations apply DB", "deploy", "d1 execute DB"]);
+    assert.deepEqual(changes(calls).map((c) => c.split(" --")[0]), ["r2 bucket create photos", "d1 create photos", "build", "d1 migrations apply DB", "deploy"]);
     refuses(await run("npm run setup"), /Already set up/);
     assert.equal((await run("npm run deploy")).status, 0);
   });
@@ -87,8 +88,10 @@ describe("setup and settings", { concurrency: 4 }, () => {
       assert.equal(exists("settings.jsonc"), false);
     }
     const { run, json } = clone({ buckets: ["photos"], databases: [theirs], workers: ["photos"] });
-    const { status, calls } = await run("npm run setup -- --use-existing");
+    const { status, output, calls } = await run("npm run setup -- --use-existing");
     assert.equal(status, 0);
+    // It may have an admin already, who gets in with a link as before.
+    assert.match(output, /https:\/\/photos\.ana\.workers\.dev\/join\/[0-9a-f]{64}/);
     assert.equal(calls.some((c) => c.includes("create")), false);
     assert.equal(json("settings.jsonc").database_id, THEIRS);
   });
@@ -107,12 +110,12 @@ describe("setup and settings", { concurrency: 4 }, () => {
     for (const failing of ["deployments list", "r2 bucket info", "d1 list"]) refuses(await clone({ failing }).run("npm run setup"), /a made-up failure/);
   });
 
-  for (const failing of ["r2 bucket create", "d1 create", "d1 migrations", "deploy", "d1 execute"]) {
+  for (const failing of ["r2 bucket create", "d1 create", "d1 migrations", "deploy"]) {
     it(`setup continues after stopping at: ${failing}`, async () => {
       const { run, change, json } = clone({ failing });
       assert.notEqual((await run("npm run setup")).status, 0);
       change({ failing: undefined });
-      const { status, output } = await run(failing === "d1 execute" ? "npm run admin-link" : "npm run setup");
+      const { status, output } = await run("npm run setup");
       assert.equal(status, 0, output);
       const { buckets, databases } = json("account.json");
       assert.deepEqual([buckets.length, databases.length, json("settings.jsonc").database_id], [1, 1, ID]);
