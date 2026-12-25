@@ -36,6 +36,8 @@ const settings = signal<Settings>({ auto: false, wifiOnly: true, folders: [] });
 const failures = signal<ReadonlyMap<string, string>>(new Map());
 const running = signal<{ total: number; done: number } | null>(null);
 const problem = signal("");
+/** An update is about to restart the app. */
+export const restarting = signal(false);
 let onStored = () => {};
 /** Changes whenever running work should end: a pause, another account. */
 let session = 0;
@@ -127,7 +129,7 @@ export function pause() {
 /** Uploads everything that isn't up yet. */
 export async function backUp() {
   const to = connection();
-  if (running() || !to || waiting()) return;
+  if (running() || !to || waiting() || restarting()) return;
   const queue = pending().filter((item) => !failures().has(item.id));
   if (!queue.length) return;
   const mine = ++session;
@@ -214,7 +216,7 @@ export function followDevice() {
     untracked(() => void (active && scanned() && scan()));
   });
   effect(() => {
-    const ready = scanned() && settings().auto && !waiting() && !scanning() && items().length > 0;
+    const ready = scanned() && settings().auto && !waiting() && !restarting() && !scanning() && items().length > 0;
     untracked(() => void (ready && backUp()));
   });
 }

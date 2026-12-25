@@ -10,6 +10,7 @@ import { isWeb, movingTo, restart, route } from "./src/route";
 import { SharedAlbum } from "./src/shared-album";
 import { Approve, Connect, CreateAccount, Join, Move, SetupClosed, SignIn } from "./src/signin";
 import { Button, Empty, Questions, Toasts } from "./src/ui";
+import { followUpdates } from "./src/updates";
 
 /** The link that brings an approved connection back from the browser. */
 const link = signal<string | null>(null);
@@ -83,6 +84,7 @@ function Gate(props: { joining?: string }) {
 }
 
 function App() {
+  followUpdates();
   const part = (n: number) => route().pathname.split("/")[n];
   return (
     <View class="flex-1 bg-background">

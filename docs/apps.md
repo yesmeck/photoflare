@@ -1,10 +1,41 @@
 # Building and using the apps
 
-The website does everything except back up a device by itself. For that there is an app, made from the same code. There are
-no ready-made downloads, so you build it yourself.
+The website does everything except back up a device by itself. For that there is an app, made from the same code. There
+are downloads for Android and Linux; for other systems you build it yourself.
 
 The apps have had less testing than the website. The tests of their shared code run on Linux; new features were not
 checked on real phones, Macs or Windows computers.
+
+## Downloading
+
+From the [latest release](https://github.com/yesmeck/photoflare/releases/latest):
+
+- **Android** (64-bit ARM, which nearly all phones are): open the file ending in `android.apk` on the phone. Android asks you
+  to allow installing from your browser.
+- **Linux** (64-bit x86, with GTK 4.14 or newer, Pango and WebKitGTK 6.0): unpack the file ending in `linux-x86_64.tar.gz`
+  somewhere you can write, and start `Photoflare`. To have it in your app launcher, too:
+
+  ```sh
+  mkdir -p ~/.local/opt ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/256x256/apps
+  tar -xzf Photoflare-*-linux-x86_64.tar.gz -C ~/.local/opt
+  ln -sf ~/.local/opt/Photoflare/Photoflare ~/.local/bin/Photoflare
+  cp ~/.local/opt/Photoflare/com.yesmeck.photoflare.desktop ~/.local/share/applications/
+  cp ~/.local/opt/Photoflare/com.yesmeck.photoflare.png ~/.local/share/icons/hicolor/256x256/apps/
+  ```
+
+### Updates
+
+Downloaded apps look for a new version on GitHub when they start and every 6 hours. They only accept versions signed with the
+release keys. Most updates download by themselves and run the next time you open the app; if one doesn't start, the app
+goes back to the version before. Sometimes the whole app has to be replaced. On Linux you press a button for that. On Android
+the button opens the new APK, which you install over the old one.
+
+An app never restarts by itself, and doesn't offer to while it is backing up. Your sign-in and what it knows about your
+backups stay as they are.
+
+The Account page shows the version. Apps you build yourself never look for updates, unless you
+[publish releases of your own](releasing.md#in-a-fork). On iPhones and iPads the app never updates itself: Apple doesn't
+allow it.
 
 ## Building one
 

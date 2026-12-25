@@ -19,6 +19,7 @@ import { back, canGoBack, go, isWeb, onBackButton, route, withQuery } from "./ro
 import { SimilarPhotos } from "./similar";
 import { askChoice, askConfirm, Button, Empty, Hint, Icon, IconButton, isWide, showLink, TextButton, Title, type IconName } from "./ui";
 import { canUpload, createUploads, UploadPanel, type Uploads } from "./uploads";
+import { UpdateNotice } from "./updates";
 import { Details, Viewer } from "./viewer";
 
 const EMPTY_TEXT: Record<string, [string, string]> = {
@@ -54,6 +55,8 @@ export function Main(props: { user: User; onUserChange: () => void; onSignOut: (
   const timeline = () => isWide() && lib.hasPhotos() && lib.view().kind !== "memories" && (lib.months()?.length ?? 0) > 1;
   const bottom = () => (isWide() ? 100 : 40) + (lib.selected().size ? 60 : 0);
 
+  const busy = () => uploads.running() || device.running() !== null;
+
   onBackButton(() => {
     if (lib.selected().size) lib.selected.set(new Set());
     else if (canGoBack()) back();
@@ -74,9 +77,10 @@ export function Main(props: { user: User; onUserChange: () => void; onSignOut: (
         <If when={isWide()}><Sidebar lib={lib} /></If>
         <View class="min-w-0 flex-1 px-4" onLayout={(e) => width.set(e.bounds.size.width - 32)}>
           <Toolbar lib={lib} uploads={uploads} />
+          <UpdateNotice busy={busy()} />
           <If when={lib.view().kind === "account"}>
             <PageHead lib={lib} title={title()} />
-            <Account user={props.user} bottom={bottom()} onUserChange={props.onUserChange} onSignOut={props.onSignOut} />
+            <Account user={props.user} busy={busy()} bottom={bottom()} onUserChange={props.onUserChange} onSignOut={props.onSignOut} />
           </If>
           <If when={lib.view().kind === "albums"}>
             <Albums lib={lib} width={width()} bottom={bottom()} title={title()} />
