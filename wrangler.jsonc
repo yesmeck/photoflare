@@ -1,0 +1,25 @@
+// Only for the "Deploy to Cloudflare" button. It tells Cloudflare what to create, and Cloudflare writes the names and the
+// database ID into the copy of the person who pressed it. See "The Deploy to Cloudflare button" in docs/how-it-works.md.
+// Did you set up with a terminal? Then your settings are in settings.jsonc, and nothing in this file is used.
+//
+// The names differ from the "photos" of `npm run setup`, so the button never aims at a library made that way.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "photoflare",
+  "main": "src/worker/index.ts",
+  // Stops a deploy of this file by itself. `npm run deploy` adds the rest, from wrangler.base.jsonc.
+  "build": { "command": "node scripts/config.mjs --check" },
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "photoflare" }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "photoflare",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ai": { "binding": "AI" }
+}

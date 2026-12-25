@@ -7,7 +7,7 @@ const command = args.join(" ");
 const account = JSON.parse(readFileSync("account.json", "utf8"));
 const save = () => writeFileSync("account.json", JSON.stringify(account));
 const fail = (text) => { console.error(text); process.exit(1); };
-const config = () => (existsSync("wrangler.jsonc") ? JSON.parse(readFileSync("wrangler.jsonc", "utf8").replace(/^\/\/.*\n/, "")) : fail("no wrangler.jsonc"));
+const config = () => (existsSync("wrangler.json") ? JSON.parse(readFileSync("wrangler.json", "utf8").replace(/^\/\/.*\n/, "")) : fail("no wrangler.json"));
 appendFileSync("calls.txt", `${command}\n`);
 
 if (account.failing && command.startsWith(account.failing)) fail("a made-up failure");
